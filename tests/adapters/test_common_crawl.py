@@ -69,3 +69,37 @@ def test_collection_list_is_fetched_once_per_shared_cache():
         CommonCrawlAdapter(client=client, sleep_fn=sleeps.append, index_cache=cache).discover(domain)
     assert [url for url, _ in client.calls].count("https://index.commoncrawl.org/collinfo.json") == 1
     assert cache.value == "CC-MAIN-2026-30" and sleeps == [1.0]
+
+
+class FlakyClient(FakeClient):
+    def __init__(self, statuses):
+        self.statuses = list(statuses)
+    def get(self, url, params=None, headers=None):
+        if url.endswith("collinfo.json"):
+            return super().get(url, params, headers)
+        status = self.statuses.pop(0)
+        if status == 200:
+            return super().get(url, params, headers)
+        return FakeResponse(text="busy", status_code=status)
+
+
+def test_busy_index_server_is_retried():
+    from impurity_leads.adapters.common_crawl import CommonCrawlAdapter
+    waits = []
+    adapter = CommonCrawlAdapter(client=FlakyClient([504, 502, 200]), sleep_fn=lambda _: None, retry_sleep=waits.append)
+    assert adapter.discover("example.com") == ["https://example.com/jobs/scientist"]
+    assert len(waits) == 2
+
+
+def test_domain_with_no_captures_is_empty_not_an_error():
+    from impurity_leads.adapters.common_crawl import CommonCrawlAdapter
+    adapter = CommonCrawlAdapter(client=FlakyClient([404]), sleep_fn=lambda _: None, retry_sleep=lambda _: None)
+    assert adapter.discover("example.com") == []
+
+
+def test_retries_stop_and_the_error_is_raised():
+    import pytest
+    from impurity_leads.adapters.common_crawl import CommonCrawlAdapter
+    adapter = CommonCrawlAdapter(client=FlakyClient([504, 504, 504]), sleep_fn=lambda _: None, retry_sleep=lambda _: None)
+    with pytest.raises(RuntimeError):
+        adapter.discover("example.com")

@@ -24,6 +24,9 @@ DEFAULT_TERMS = (
 # CDX rows are ~0.5 KB, so 2000 stays far below the crawl response cap. A large
 # domain unbounded exceeded it and was silently skipped.
 CDX_LIMIT = 2000
+RETRY_STATUSES = {502, 503, 504}
+RETRIES = 2
+RETRY_DELAY_SECONDS = 3.0
 
 
 def filter_index_records(
@@ -74,12 +77,14 @@ class CommonCrawlAdapter:
         max_urls_per_domain: int = 40,
         sleep_fn=time.sleep,
         index_cache: IndexNameCache | None = None,
+        retry_sleep=time.sleep,
     ):
         self.client = client or create_crawl_client()
         self.user_agent = user_agent
         self.max_urls_per_domain = max_urls_per_domain
         self.sleep_fn = sleep_fn
         self.index_cache = index_cache or IndexNameCache()
+        self.retry_sleep = retry_sleep
 
     def latest_index_name(self) -> str:
         name, fetched = self.index_cache.get(self._fetch_latest_index_name)
@@ -97,17 +102,27 @@ class CommonCrawlAdapter:
 
     def discover(self, domain: str, url_terms: tuple[str, ...] = DEFAULT_TERMS) -> list[str]:
         index_name = self.latest_index_name()
-        response = self.client.get(
-            f"{self.index_root}/{index_name}-index",
-            params={
-                "url": f"{domain}/*",
-                "output": "json",
-                "filter": ["status:200", "mime:text/html"],
-                "collapse": "urlkey",
-                "limit": CDX_LIMIT,
-            },
-            headers={"User-Agent": self.user_agent},
-        )
+        response = None
+        # The index server often answers 502/503/504 under load and succeeds
+        # moments later, so retry those a few times before giving up.
+        for attempt in range(RETRIES + 1):
+            response = self.client.get(
+                f"{self.index_root}/{index_name}-index",
+                params={
+                    "url": f"{domain}/*",
+                    "output": "json",
+                    "filter": ["status:200", "mime:text/html"],
+                    "collapse": "urlkey",
+                    "limit": CDX_LIMIT,
+                },
+                headers={"User-Agent": self.user_agent},
+            )
+            if response.status_code not in RETRY_STATUSES or attempt == RETRIES:
+                break
+            self.retry_sleep(RETRY_DELAY_SECONDS * (attempt + 1))
+        # 404 means the domain has no captures in this crawl: nothing to add, not a failure.
+        if response.status_code == 404:
+            return []
         response.raise_for_status()
         records = [json.loads(line) for line in response.text.splitlines() if line.strip()]
         filtered = filter_index_records(records, domain, url_terms=url_terms)

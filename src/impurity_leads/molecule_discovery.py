@@ -681,9 +681,24 @@ def persist_opportunity(client: Any, result: dict[str, Any]) -> dict[str, int]:
     return metrics
 
 
+TARGET_POOL = 500
+
+
+def _rotation_key(row: dict) -> tuple:
+    """Never-searched leads first, then the longest since the last search; higher score breaks ties."""
+    checked = row.get("discovery_checked_at")
+    return (checked is not None, str(checked or ""), -float(row.get("score") or 0))
+
+
 def load_targets(client: Any, *, limit: int) -> list[OpportunityTarget]:
-    opportunities = _data(client.table("opportunities").select("id,company_id,molecule_id,priority,score,status")
-                          .in_("priority", ["HOT", "HIGH"]).neq("status", "dismissed").order("score", desc=True).limit(limit).execute())
+    def query(columns: str):
+        return _data(client.table("opportunities").select(columns).in_("priority", ["HOT", "HIGH"])
+                     .neq("status", "dismissed").order("score", desc=True).limit(TARGET_POOL).execute())
+    try:
+        pool = query("id,company_id,molecule_id,priority,score,status,discovery_checked_at")
+    except Exception:  # column not migrated yet: fall back to score order
+        pool = query("id,company_id,molecule_id,priority,score,status")
+    opportunities = sorted(pool, key=_rotation_key)[:limit]
     targets: list[OpportunityTarget] = []
     for row in opportunities:
         company = _data(client.table("companies").select("id,legal_name,normalized_name").eq("id", row.get("company_id")).limit(1).execute())
@@ -697,6 +712,13 @@ def load_targets(client: Any, *, limit: int) -> list[OpportunityTarget]:
             priority=str(row.get("priority") or ""), score=float(row.get("score") or 0),
         ))
     return targets
+
+
+def _mark_checked(client: Any, opportunity_id: str) -> None:
+    try:
+        client.table("opportunities").update({"discovery_checked_at": datetime.now(timezone.utc).isoformat()}).eq("id", opportunity_id).execute()
+    except Exception:  # rotation is best effort; never fail the stage over it
+        pass
 
 
 def run_molecule_discovery(settings: Any, *, client: Any = None, fetch_json: FetchJson | None = None,
@@ -725,6 +747,8 @@ def run_molecule_discovery(settings: Any, *, client: Any = None, fetch_json: Fet
             provider_usage.record("europe_pmc", jobs=1)
         result = discover_for_opportunity(target, fetch, max_papers=int(getattr(settings, "molecule_discovery_max_papers", 10)), patentsview_api_key=api_key)
         metrics = persist_opportunity(client, result) if persist else {"people": len(result["people"])}
+        if persist:
+            _mark_checked(client, target.opportunity_id)
         totals["processed"] += 1
         totals["sources"] += metrics.get("sources", 0)
         totals["links"] += metrics.get("links", 0)
