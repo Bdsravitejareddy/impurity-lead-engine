@@ -5,7 +5,7 @@ import pytest
 
 from impurity_leads.config import Settings
 from impurity_leads.execution import daily
-from impurity_leads.execution.crawl import CrawlHandlers
+from impurity_leads.execution.crawl import COMMON_CRAWL_MAX_FAILURES, CrawlHandlers
 from impurity_leads.execution.retry import TaskFailure
 from impurity_leads.pipeline import process_records
 from impurity_leads.storage.memory import MemoryLeadStore
@@ -39,8 +39,12 @@ def test_common_crawl_outage_is_skipped_for_the_rest_of_the_run():
             return httpx.Response(200,text='<urlset><url><loc>https://example.com/pipeline</loc></url></urlset>')
         return httpx.Response(504)
     policy=SimpleNamespace(can_fetch=lambda _:True)
+    handlers.common_crawl_retry_sleep=lambda _:None
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         first=handlers._discovery(client,'example.com',policy)
+        assert not handlers.common_crawl_down  # one failure is not an outage
+        for index in range(COMMON_CRAWL_MAX_FAILURES-1):
+            handlers._discovery(client,f'example{index}.com',policy)
         after_outage=calls.count('index.commoncrawl.org')
         handlers._discovery(client,"example.org",policy)
     assert 'https://example.com/pipeline' in first

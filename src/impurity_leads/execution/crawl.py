@@ -3,6 +3,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
+import time
 import httpx
 from impurity_leads.adapters.clinical_trials import ClinicalTrialsAdapter
 from impurity_leads.adapters.fda import FDAAdapter
@@ -29,6 +30,7 @@ RXNORM_URL='https://rxnav.nlm.nih.gov/REST/rxcui.json'
 
 # Each child sitemap costs a paced request; the newest ones carry current pages.
 MAX_CHILD_SITEMAPS = 5
+COMMON_CRAWL_MAX_FAILURES = 5
 
 
 PAGE_ATTEMPTS = 2
@@ -46,6 +48,8 @@ class CrawlHandlers:
         # Common Crawl is optional discovery. Once its index fails in a run, skip it
         # for every later company instead of failing each one on the same outage.
         self.common_crawl_down=False
+        self.common_crawl_failures=0
+        self.common_crawl_retry_sleep=time.sleep
     def client(self,ctx):
         return nullcontext(self.client_factory(ctx)) if self.client_factory else CrawlClient(ctx,self.settings,self.gate,usage=self.provider_usage)
     def structured(self,ctx):
@@ -154,15 +158,20 @@ class CrawlHandlers:
                 raise TaskFailure('common_crawl_unavailable',skipped=True)
             adapter=CommonCrawlAdapter(client=client,user_agent=self.settings.user_agent,
                 max_urls_per_domain=12 if contact else 10,sleep_fn=lambda _:None,
-                index_cache=self.common_crawl_index)
+                index_cache=self.common_crawl_index,retry_sleep=self.common_crawl_retry_sleep)
             if contact:
                 common=adapter.discover(domain,url_terms=('leadership','management','team','people','about','research','science','rd','r-and-d','analytical','development','quality','regulatory','procurement','sourcing','contact','press','news','investor'))
             else:common=adapter.discover(domain)
+            self.common_crawl_failures=0
         except (DatabaseUnavailable,InterruptedTask):raise
         except Exception as error:
             failure = error if isinstance(error,TaskFailure) else classify_error(error)
             if failure.retryable:
-                self.common_crawl_down=True
+                # Switch it off for the run only after several failures in a row;
+                # one busy moment on the index server is not an outage.
+                self.common_crawl_failures+=1
+                if self.common_crawl_failures>=COMMON_CRAWL_MAX_FAILURES:
+                    self.common_crawl_down=True
             if self.reporter:self.reporter.emit({'event':'source_skipped','source':'common_crawl','domain':domain,'status':'skipped','error':failure.code})
         return contact_candidate_urls([*sitemap,*common],domain,limit=12) if contact else relevant_candidate_urls(domain,sitemap,common,cap=15)
     def _pages(self,ctx,contact=False):

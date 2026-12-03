@@ -400,3 +400,14 @@ def test_stage_stops_cleanly_when_request_budget_is_spent():
     report = run_molecule_discovery(_settings(molecule_discovery_max_requests=1), client=_seeded_client(), fetch_json=replay())
     assert report["status"] == "PARTIAL" and report["stop_reason"] == "request_budget_exhausted"
     assert report["requests"] == 1
+
+
+def test_targets_rotate_so_unsearched_leads_go_first():
+    client = _seeded_client()
+    first = run_molecule_discovery(_settings(molecule_discovery_max_opportunities=1), client=client, fetch_json=replay())
+    assert [row["opportunity_id"] for row in first["opportunities"]] == ["opp-merck"]
+    assert next(r for r in client.tables["opportunities"].rows if r["id"] == "opp-merck")["discovery_checked_at"]
+    second = run_molecule_discovery(_settings(molecule_discovery_max_opportunities=1), client=client, fetch_json=replay())
+    assert [row["opportunity_id"] for row in second["opportunities"]] == ["opp-torrent"]
+    third = run_molecule_discovery(_settings(molecule_discovery_max_opportunities=1), client=client, fetch_json=replay())
+    assert [row["opportunity_id"] for row in third["opportunities"]] == ["opp-merck"]  # oldest search comes round again
