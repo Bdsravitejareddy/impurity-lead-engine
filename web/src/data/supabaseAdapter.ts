@@ -3,6 +3,7 @@ import { emptyIntelligence, normalizeContactIntelligence } from './contactIntell
 import { buildCanonicalContacts, groupEvidenceBySource, rankContactsForOpportunity, readCurrentRoleConfidence, summarizeOpportunityMetrics, summarizeWorkState } from './integrity'
 import { DEFAULT_QUERY_TIMEOUT_MS, loadWithTimeout } from './loadGuard'
 import { isInactiveComparator } from '../lib/leadQuality'
+import { summarizeByContact } from './outreachStore'
 import { buildPitchKit } from '../lib/pitchKit'
 
 export const CORE_QUERY_TIMEOUT_MS = DEFAULT_QUERY_TIMEOUT_MS
@@ -101,7 +102,9 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
   // These reads enrich Contact 360, molecule intelligence and diagnostics. A
   // slow or unavailable secondary table must not make the executive dashboard
   // unusable; its named failure remains visible in loadDiagnostics.
-  const [opportunityContacts, contactEvidence, runs, runMetrics, sources, positions, education, works, problems, themes, jtbd, claims, notes, history, conflicts, researchRuns, targetedJobs, agentJobs, agentSubmissions, moleculeSections, researchClaims, researchEntities] = await Promise.all([
+  const [contactTouches, opportunityContacts, contactEvidence, runs, runMetrics, sources, positions, education, works, problems, themes, jtbd, claims, notes, history, conflicts, researchRuns, targetedJobs, agentJobs, agentSubmissions, moleculeSections, researchClaims, researchEntities] = await Promise.all([
+    // Optional: the outreach log arrives with its migration and must not block the dashboard before.
+    runOptionalQuery('contact_touches', paged(signal => supabase!.from('contact_touches').select('id,contact_id,occurred_at,channel,direction,outcome,next_step,next_step_due').abortSignal(signal)), diagnostics, secondaryTimeoutMs),
     runOptionalQuery('opportunity_contacts', paged(signal => supabase!.from('opportunity_contacts').select('opportunity_id,contact_id,role_fit_score,rank,rationale').abortSignal(signal), ['opportunity_id', 'contact_id']), diagnostics, secondaryTimeoutMs),
     runOptionalQuery('contact_evidence', paged(signal => supabase!.from('contact_evidence').select('contact_id,source_url,evidence_type,observed_at,evidence_text,source_type,metadata_json').abortSignal(signal)), diagnostics, contactIntelligenceTimeoutMs),
     runOptionalQuery('crawl_runs', signal => supabase!.from('crawl_runs').select('id,started_at,completed_at,source_adapter,status,records_seen,records_inserted,errors,duration_seconds').order('started_at', { ascending: false }).limit(10).abortSignal(signal), diagnostics, secondaryTimeoutMs),
@@ -134,6 +137,7 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
   ;(contactEvidence.data ?? []).forEach((e: any) => { const items = contactEvidenceById.get(e.contact_id) ?? []; if (!items.some((x: any) => x.source_url === e.source_url && x.evidence_type === e.evidence_type)) items.push(e); contactEvidenceById.set(e.contact_id, items) })
   const linksByOpportunity = new Map<string, any[]>()
   ;(opportunityContacts.data ?? []).forEach((link: any) => { const list = linksByOpportunity.get(link.opportunity_id) ?? []; list.push(link); linksByOpportunity.set(link.opportunity_id, list) })
+  const outreachByContact = summarizeByContact(contactTouches.data ?? [])
   const contactByCompany = new Map<string, any[]>()
   const companyNames = new Map<string, string>()
   ;(companies.data ?? []).forEach((company: any) => { if (company.id) companyNames.set(company.id, company.legal_name || company.normalized_name || 'Unknown company') })
@@ -141,7 +145,7 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
     const list = contactByCompany.get(c.company_id) ?? []
     const evidence = contactEvidenceById.get(c.id) ?? []
     const metadata = evidence.map((e: any) => e.metadata_json || {}).reduce((acc: any, item: any) => ({ ...acc, ...item }), {})
-    list.push({ id: c.id, company_id: c.company_id, display_name: c.display_name, name: c.display_name, title: c.title, function: c.department, profile_url: c.profile_url, email: c.primary_email, email_status: c.email_status, mailbox_verified: c.email_status === 'VERIFIED_PUBLIC', phone: c.primary_phone, phone_status: c.phone_status, role_fit_score: c.role_fit_score, confidence: Number(c.contact_confidence ?? 0), contact_confidence: c.contact_confidence, identity_confidence: c.contact_confidence, technical_relevance: c.technical_relevance, quality: c.quality_diagnostics?.score ?? null, quality_diagnostics: c.quality_diagnostics, current_role_confidence: readCurrentRoleConfidence(c), last_verified_at: c.last_verified_at, current_status: metadata.current_status || (evidence.some((e: any) => ['company_site','company_profile','professional_profile','conference','company_press','company_pdf','association','registry'].includes(e.source_type)) ? 'PROFESSIONAL_PROFILE' : 'UNKNOWN'), evidence_urls: evidence.map((e: any) => e.source_url).filter(Boolean), evidence, professional_themes: metadata.professional_themes || [], jtbd: metadata.jtbd || metadata.inferred_jtbd || [], why: metadata.why || metadata.observed_context, recommended_channel: metadata.recommended_channel, intelligence_availability: { sources: !sources.degraded, claims: !claims.degraded, works: !works.degraded }, intelligence: normalizeContactIntelligence(c.id, intelTables) })
+    list.push({ id: c.id, company_id: c.company_id, outreach: outreachByContact.get(c.id) ?? null, display_name: c.display_name, name: c.display_name, title: c.title, function: c.department, profile_url: c.profile_url, email: c.primary_email, email_status: c.email_status, mailbox_verified: c.email_status === 'VERIFIED_PUBLIC', phone: c.primary_phone, phone_status: c.phone_status, role_fit_score: c.role_fit_score, confidence: Number(c.contact_confidence ?? 0), contact_confidence: c.contact_confidence, identity_confidence: c.contact_confidence, technical_relevance: c.technical_relevance, quality: c.quality_diagnostics?.score ?? null, quality_diagnostics: c.quality_diagnostics, current_role_confidence: readCurrentRoleConfidence(c), last_verified_at: c.last_verified_at, current_status: metadata.current_status || (evidence.some((e: any) => ['company_site','company_profile','professional_profile','conference','company_press','company_pdf','association','registry'].includes(e.source_type)) ? 'PROFESSIONAL_PROFILE' : 'UNKNOWN'), evidence_urls: evidence.map((e: any) => e.source_url).filter(Boolean), evidence, professional_themes: metadata.professional_themes || [], jtbd: metadata.jtbd || metadata.inferred_jtbd || [], why: metadata.why || metadata.observed_context, recommended_channel: metadata.recommended_channel, intelligence_availability: { sources: !sources.degraded, claims: !claims.degraded, works: !works.degraded }, intelligence: normalizeContactIntelligence(c.id, intelTables) })
     contactByCompany.set(c.company_id, list)
   })
   const signalByPair = new Map<string, any[]>()

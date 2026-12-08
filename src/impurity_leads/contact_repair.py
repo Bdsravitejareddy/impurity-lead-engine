@@ -22,7 +22,7 @@ CHILD_TABLES = (
     "contact_evidence", "contact_sources", "contact_positions", "contact_education",
     "contact_works", "contact_problems", "contact_themes", "contact_jtbd",
     "contact_claims", "contact_notes", "contact_history", "contact_conflicts",
-    "contact_research_runs", "opportunity_contacts",
+    "contact_research_runs", "opportunity_contacts", "contact_touches",
 )
 
 CHILD_COLUMNS = {
