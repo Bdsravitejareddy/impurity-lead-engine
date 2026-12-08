@@ -210,3 +210,24 @@ th{background:rgba(255,255,255,.35)}
 .evidenceitem{grid-template-columns:110px minmax(0,1fr)}.evidencebody{min-width:0}.evidencetags{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px}.evidencetags .evidencetag{display:inline-block}
 @media(max-width:700px){.evidenceitem{grid-template-columns:1fr;gap:4px}}
 .sectionsource{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--green-deep,#3d7890);text-decoration:none;margin-top:10px}
+
+/* Contact outreach journey */
+.outreach-journey{margin:16px 0}
+.outreach-summary{margin:4px 0 12px}
+.outreach-summary span{text-transform:none}
+.outreach-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 16px;padding:14px;border-radius:16px;background:rgba(255,255,255,.55);border:1px solid var(--glass-edge)}
+.outreach-form label{display:grid;gap:6px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.outreach-form .wide{grid-column:span 2}
+.outreach-form select,.outreach-form input,.outreach-form textarea{font:inherit;font-size:13px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--ink);background:rgba(255,255,255,.8);border:1px solid rgba(31,45,26,.14);border-radius:10px;padding:8px 10px}
+.outreach-form textarea{resize:vertical}
+.outreach-form-actions{grid-column:1/-1;display:flex;justify-content:flex-end}
+.outreach-touch{align-items:flex-start}
+.outreach-touch>div:nth-child(2){flex:1;min-width:0}
+.outreach-touch strong,.outreach-touch small{display:block}
+.outreach-touch p{margin:6px 0;font-size:13px;color:#42545d}
+.outreach-touch small{margin-top:3px}
+.outcome-replied,.outcome-meeting_booked{color:var(--green-deep)}
+.outcome-not_interested,.outcome-bounced,.outcome-wrong_person{color:var(--hot)}
+.outreach-badge{background:rgba(110,158,60,.16);color:var(--green-deep)}
+td small{display:block}
+@media(max-width:760px){.outreach-form{grid-template-columns:1fr 1fr}.outreach-form .wide{grid-column:1/-1}}
