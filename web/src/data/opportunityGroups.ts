@@ -95,14 +95,30 @@ export function groupCompanyOpportunities(leads: any[]): CompanyOpportunityGroup
   }).sort((a, b) => (priorityRank[b.priority] || 0) - (priorityRank[a.priority] || 0) || b.maxScore - a.maxScore || dateValue(b.latestEvidence) - dateValue(a.latestEvidence))
 }
 
-export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[], options: { query?: string; priority?: string; readiness?: string } = {}) {
+const DAY_MS = 86_400_000
+
+/** True when the lead first qualified within the last `days` days. */
+export function isNewLead(lead: any, days: number, now = Date.now()): boolean {
+  const first = dateValue(lead?.opportunity?.first_qualified_at)
+  return first > 0 && now - first <= days * DAY_MS
+}
+
+/** Newest leads first, by the date each first qualified; undated leads last. */
+export function newestLeads(leads: any[], limit = 15): any[] {
+  return [...(leads || [])]
+    .sort((a, b) => dateValue(b?.opportunity?.first_qualified_at) - dateValue(a?.opportunity?.first_qualified_at) || Number(b?.opportunity?.score || 0) - Number(a?.opportunity?.score || 0))
+    .slice(0, limit)
+}
+
+export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[], options: { query?: string; priority?: string; readiness?: string; newWithin?: number; now?: number } = {}) {
   const query = String(options.query || '').trim().toLowerCase()
   return groups.map((group) => {
     const opportunities = group.opportunities.filter((lead) => {
       const matchesQuery = !query || JSON.stringify(lead).toLowerCase().includes(query) || String(group.company?.company || '').toLowerCase().includes(query)
       const matchesPriority = !options.priority || lead.opportunity?.priority === options.priority
       const matchesReadiness = !options.readiness || options.readiness === ((lead.contacts || []).length ? 'ready' : 'research')
-      return matchesQuery && matchesPriority && matchesReadiness
+      const matchesNew = !options.newWithin || isNewLead(lead, options.newWithin, options.now)
+      return matchesQuery && matchesPriority && matchesReadiness && matchesNew
     })
     return opportunities.length ? { ...group, opportunities, moleculeCount: opportunities.length } : null
   }).filter(Boolean) as CompanyOpportunityGroup[]

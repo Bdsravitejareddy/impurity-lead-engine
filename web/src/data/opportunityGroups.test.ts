@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterCompanyOpportunityGroups, groupCompanyOpportunities, moleculeEvidenceLabel } from './opportunityGroups'
+import { filterCompanyOpportunityGroups, groupCompanyOpportunities, isNewLead, newestLeads, moleculeEvidenceLabel } from './opportunityGroups'
 
 const lead = (companyId: string, company: string, molecule: string, score: number, priority: string, signal = 'impurity') => ({
   id: `${companyId}-${molecule}`,
@@ -53,5 +53,32 @@ describe('company opportunity read model', () => {
     expect(moleculeEvidenceLabel({ evidence_status: 'SUPPORTED' })).toBe('Evidence-backed summary')
     expect(moleculeEvidenceLabel({ evidence_status: 'PARTIAL' })).toContain('Partial summary')
     expect(moleculeEvidenceLabel({ evidence_status: 'UNKNOWN' })).toBe('Intelligence research pending')
+  })
+})
+
+describe('new leads', () => {
+  const NOW = Date.parse('2026-12-08T09:00:00Z')
+  const dated = (company: string, molecule: string, firstQualified: string | null, score = 90) => ({
+    account: { company, company_id: company.toLowerCase() },
+    opportunity: { molecule, score, priority: 'HOT', company_id: company.toLowerCase(), first_qualified_at: firstQualified },
+    evidence: [],
+  })
+
+  it('counts a lead as new by the date it first qualified', () => {
+    expect(isNewLead(dated('A', 'x', '2026-12-02T08:00:00Z'), 7, NOW)).toBe(true)
+    expect(isNewLead(dated('A', 'x', '2026-11-23T08:00:00Z'), 7, NOW)).toBe(false)
+    expect(isNewLead(dated('A', 'x', '2026-11-23T08:00:00Z'), 30, NOW)).toBe(true)
+    expect(isNewLead(dated('A', 'x', null), 30, NOW)).toBe(false)
+  })
+
+  it('lists the newest leads first and leaves undated ones last', () => {
+    const ordered = newestLeads([dated('Old', 'x', '2026-11-01T00:00:00Z'), dated('Undated', 'y', null), dated('New', 'z', '2026-12-01T00:00:00Z')])
+    expect(ordered.map(lead => lead.account.company)).toEqual(['New', 'Old', 'Undated'])
+  })
+
+  it('filters companies down to their new molecules', () => {
+    const groups = groupCompanyOpportunities([dated('Zydus', 'Mirabegron', '2026-12-03T00:00:00Z'), dated('Zydus', 'Entecavir', '2026-11-01T00:00:00Z')])
+    const filtered = filterCompanyOpportunityGroups(groups, { newWithin: 7, now: NOW })
+    expect(filtered.map(group => group.opportunities.map(lead => lead.opportunity.molecule))).toEqual([['Mirabegron']])
   })
 })
