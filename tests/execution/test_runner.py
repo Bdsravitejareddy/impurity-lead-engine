@@ -72,3 +72,18 @@ def test_shared_source_failure_is_not_a_machine_wide_outage():
     runner.run_stage('company_crawling',fail)
     assert runner.paused_reason != 'network_outage'
     assert all(domain=='index.commoncrawl.org' for domain,_,_ in store.domain_events)
+
+
+def test_sites_blocking_the_runner_are_not_an_outage_while_others_succeed():
+    # On 2026-12-07 four sites refused connections within a minute while 22 others
+    # crawled fine, and the run paused as a "network outage".
+    store=MemoryTasks();store.plan([task(str(i),'company_crawling',domain=f'd{i}.test') for i in range(10)])
+    blocked={'d1.test','d3.test','d5.test','d7.test','d9.test'}
+    def crawl(ctx):
+        if ctx.task['domain'] in blocked:
+            raise TaskFailure('connect_error',retryable=False)
+        return {'ok':True}
+    runner=Runner(store,Settings(shutdown_drain_seconds=.05,scheduler_poll_seconds=.001),workers=1)
+    runner.run_stage('company_crawling',crawl)
+    assert runner.paused_reason != 'network_outage'
+    assert sum(t['status']=='completed' for t in store.tasks())==5

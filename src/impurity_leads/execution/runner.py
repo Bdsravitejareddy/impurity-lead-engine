@@ -43,6 +43,7 @@ class Runner:
         self.active = {}
         self.results = Queue()
         self.connectivity_failures = deque()
+        self.last_success = float('-inf')
         self.paused_reason = None
     def emit(self, **event):
         if self.reporter:
@@ -81,6 +82,7 @@ class Runner:
             self.stop.set()
             self.paused_reason = 'database_unavailable'
         finally:
+            task['_succeeded'] = status == 'completed'
             self.results.put((task, error))
     def _collect(self):
         while True:
@@ -89,6 +91,8 @@ class Runner:
             except Empty:
                 break
             self.active.pop(task['id'],None)
+            if task.pop('_succeeded', False):
+                self.last_success=time.monotonic()
             if error in {'dns_error','connect_error','timeout'}:
                 if task.get('_error_domain') in {'index.commoncrawl.org', 'clinicaltrials.gov', 'api.fda.gov'}:
                     continue
@@ -96,7 +100,10 @@ class Runner:
                 self.connectivity_failures.append((now, task.get('_error_domain') or task.get('domain') or task.get('identifier')))
                 while self.connectivity_failures and self.connectivity_failures[0][0]<now-self.settings.outage_window_seconds:
                     self.connectivity_failures.popleft()
-                if len({domain for _,domain in self.connectivity_failures})>=self.settings.outage_domain_threshold:
+                # A few sites that block this runner also fail together; it is only an
+                # outage when nothing else got through in the same window.
+                recent_success = self.last_success >= now-self.settings.outage_window_seconds
+                if len({domain for _,domain in self.connectivity_failures})>=self.settings.outage_domain_threshold and not recent_success:
                     self.paused_reason='network_outage'; self.stop.set()
     def run_stage(self, stage, handler):
         heartbeat = 0.0
