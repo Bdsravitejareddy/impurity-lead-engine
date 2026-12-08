@@ -39,15 +39,21 @@ class RowCollector:
         return Table()
 
 
-def publication_rows(signals, opportunities, contact_map, candidates=(), company_aliases=None):
+def publication_rows(signals, opportunities, contact_map, candidates=(), company_aliases=None, contact_only=()):
     collector=RowCollector();store=SupabaseLeadStore(collector,company_aliases=company_aliases or {})
     for item in signals:store.save_signal(item)
     for candidate in candidates:store.save_candidate(candidate)
-    for item in opportunities:
-        store.save_opportunity(item)
+    def link_contacts(item):
         for contact in contact_map.get((item.company_name,item.molecule_name),[]):
             store.save_contact(item.company_name,contact)
             store.link_opportunity_contact(item,contact)
+    for item in opportunities:
+        store.save_opportunity(item)
+        link_contacts(item)
+    # Stored opportunities join a run only to look for their contacts. Saving them
+    # again replaced their evidence rationale with a placeholder and refreshed
+    # last_qualified_at, which kept them out of the stale-opportunity rescore.
+    for item in contact_only:link_contacts(item)
     return collector.rows
 
 
@@ -141,16 +147,18 @@ def execute_run(store,settings,seeds,output_dir,*,workers=6,reporter=None,client
         newly_qualified=qualified_count, promoted=0, dismissed=0, unresolved=0)
     from impurity_leads.cli import select_contact_enrichment_targets
     from impurity_leads.contact_targets import load_contact_targets, merge_contact_targets
-    opportunities=merge_contact_targets(opportunities,load_contact_targets(settings))
+    contact_targets=merge_contact_targets(opportunities,load_contact_targets(settings))
+    run_keys={(o.company_name.casefold(),o.molecule_name.casefold()) for o in opportunities}
+    stored_targets=[o for o in contact_targets if (o.company_name.casefold(),o.molecule_name.casefold()) not in run_keys]
     seed_map={normalize_company_name(s.company_name):s for s in seeds}
     selected=defaultdict(list)
-    for opportunity in select_contact_enrichment_targets(opportunities):
+    for opportunity in select_contact_enrichment_targets(contact_targets):
         seed=seed_map.get(normalize_company_name(opportunity.company_name))
         if seed:selected[seed.domain].append(opportunity.company_name+'|'+opportunity.molecule_name)
     store.plan([task(f'contact:{i:06}:{domain}',STAGES[3],identifier=domain,domain=domain,checkpoint={'opportunity_keys':keys}) for i,(domain,keys) in enumerate(selected.items())])
     metrics['planning_complete']=True
     store.run.setdefault('config_json',{})['planning_complete']=True
-    handlers.opportunities=opportunities
+    handlers.opportunities=contact_targets
     if not stage(STAGES[3],handlers.contacts):return 130
     contact_map={}
     for row in outputs(STAGES[3]):
@@ -160,7 +168,7 @@ def execute_run(store,settings,seeds,output_dir,*,workers=6,reporter=None,client
     def persist(ctx):
         # Re-keyed and soft-merged companies resolve to their stored survivor row.
         aliases=store.company_aliases() if hasattr(store,'company_aliases') else None
-        rows=publication_rows(signals,opportunities,contact_map,candidates,aliases)
+        rows=publication_rows(signals,opportunities,contact_map,candidates,aliases,contact_only=stored_targets)
         for index in range(ctx.checkpoint.get('index',0),len(rows),50):
             ctx.check()
             cp={'index':min(index+50,len(rows))}
@@ -172,7 +180,7 @@ def execute_run(store,settings,seeds,output_dir,*,workers=6,reporter=None,client
         store.finish('failed',STAGES[4],metrics);return 1
     def export(ctx):
         ctx.check()
-        write_exports(output_dir,store.run['id'],opportunities,contact_map)
+        write_exports(output_dir,store.run['id'],contact_targets,contact_map)
         return {'exported':True}
     if not stage(STAGES[5],export):return 130
     export_task=outputs(STAGES[5])[0]
@@ -180,7 +188,7 @@ def execute_run(store,settings,seeds,output_dir,*,workers=6,reporter=None,client
         store.finish('failed',STAGES[5],metrics);return 1
     # Export artifacts are machine-local; missing files can be regenerated.
     if not all((Path(output_dir)/f"opportunities-{store.run['id']}.{suffix}").exists() for suffix in ['csv','xlsx']):
-        write_exports(output_dir,store.run['id'],opportunities,contact_map)
+        write_exports(output_dir,store.run['id'],contact_targets,contact_map)
     rows=store.tasks()
     metrics.update(task_count=len(rows),success_count=sum(t['status']=='completed' for t in rows),
         skip_count=sum(t['status']=='skipped' for t in rows),failure_count=sum(t['status']=='permanent_failed' for t in rows),

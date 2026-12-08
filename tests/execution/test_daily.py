@@ -58,3 +58,22 @@ def test_daily_publication_writes_to_the_surviving_company_row(tmp_path):
     assert example and {row['company_id'] for row in example}=={'survivor'}
     companies=[r['row'] for r in store.published if r['table']=='companies' and r['row']['id']=='survivor']
     assert companies and all(row['normalized_name']=='example pharmaceuticals inc' and 'legal_name' not in row for row in companies)
+
+
+def test_stored_opportunities_get_contacts_without_being_rewritten():
+    # Stored leads join a run only so their contacts are found. Saving them again
+    # replaced their rationale with "existing qualified opportunity" and refreshed
+    # last_qualified_at, so the stale-opportunity rescore never saw them.
+    from impurity_leads.execution.daily import publication_rows
+    from impurity_leads.models import Opportunity
+    from datetime import datetime, timezone
+    from tests.test_supabase_store import _ranked_contact
+
+    run_lead = Opportunity(company_name="Example Pharma", molecule_name="Drug X", score=90, priority="HOT", rationale="impurity characterization")
+    stored_lead = Opportunity(company_name="Example Pharma", molecule_name="Drug Y", score=85, priority="HOT", rationale="existing qualified opportunity")
+    contact = _ranked_contact(datetime(2026, 12, 8, tzinfo=timezone.utc))
+    rows = publication_rows([], [run_lead], {("Example Pharma", "Drug X"): [contact], ("Example Pharma", "Drug Y"): [contact]}, contact_only=[stored_lead])
+    opportunity_rows = [r["row"] for r in rows if r["table"] == "opportunities"]
+    links = [r["row"] for r in rows if r["table"] == "opportunity_contacts"]
+    assert [row["rationale"] for row in opportunity_rows] == ["impurity characterization"]
+    assert len(links) == 2
