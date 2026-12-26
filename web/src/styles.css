@@ -671,3 +671,4 @@ a.brief-name:hover{color:var(--violet)}
 .profile-changes .old.empty{text-decoration:none;font-style:italic}
 .agent-ledger{margin-bottom:20px}
 .agent-ledger table{width:100%}
+.profile-flag{font-weight:600;color:#9a3412 !important}

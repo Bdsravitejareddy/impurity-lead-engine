@@ -53,12 +53,21 @@ Every call: POST, JSON body, headers
    "email"?, "email_source_url"? (page that publishes it), "full_name"? (same surname: "A. Lux" -> "Alberto Lux"),
    "evidence_urls": [..at least one..], "reason"?}}  Completes a known person's profile. A person approves it
    (they see old -> new); an approved title replaces the old one. One pending update per person; resubmitting merges.
-10. agent_ledger         {"p_days": 90} -> every person you added or completed: status, what changed, complete or not.
+10. agent_ledger         {"p_days": 90} -> every person you added or completed and every draft you wrote: status, what changed,
+   complete or not. Check it before drafting so nobody gets a second note.
+11. agent_profile_queue  {"p_limit": 25, "p_offset": 0, "p_region"?} -> {to_complete, complete, has_more, contacts: [...]}:
+   EVERY visible person whose profile has gaps, best leads first (international first): contact_id, name, title,
+   linkedin, needs, company, domain, leads, found_in (where we found them, with affiliation).
+12. agent_profile_skip   {"p": {"contact_id", "outcome": "NOT_FOUND"|"WRONG_PERSON"|"LEFT_COMPANY", "reason"?,
+   "evidence_urls" (required for WRONG_PERSON / LEFT_COMPANY)}}  NOT_FOUND skips them for 30 days (free);
+   a flag goes to Ravi, and approval hides the person.
 8. agent_my_submissions  {"p_days": 14} -> your submissions: kind, name, channel, linkedin_type, body_length,
    status (PENDING/APPROVED/REJECTED), review_note. Check this instead of guessing what was stored.
 
-Each run, do both in parallel: complete known people whose needs are not empty (agent_submit_profile), and add
-new relevant people the lead's target_roles call for (agent_submit_contact). Check agent_ledger to avoid repeats.
+Keep working in this order, run after run: 1) agent_profile_queue: for each person, complete the profile
+(agent_submit_profile) or agent_profile_skip it; 2) when the queue is empty (or you are blocked), agent_jobs:
+add new people the lead's target_roles call for (agent_submit_contact) and draft for them. Check agent_ledger to
+avoid repeats.
 Rules: only public professional sources; every contact needs evidence URLs; never send anything that is
 not in agent_approved_drafts; LinkedIn messages are sent by Ravi by hand from the dashboard's
 Send queue, which logs each send and reply (do not log those LinkedIn sends again).
@@ -129,7 +138,7 @@ export function AgentInbox({ readOnly }: { readOnly: boolean }) {
     {msg && <p className="muted" role="status">{msg}</p>}
     <div className="agent-items">{items.map(s => { const p = s.payload || {}; const company = s.companies?.legal_name || s.companies?.normalized_name || ''
       return <article className={`agent-item ${s.kind.toLowerCase()}`} key={s.id}>
-        <span className="agent-kind">{s.kind === 'PROFILE' ? 'Profile update' : s.kind === 'CONTACT' ? 'New person' : p.channel === 'LINKEDIN' ? (p.linkedin_type === 'MESSAGE' ? 'LinkedIn message' : 'LinkedIn note') : 'Email draft'}</span>
+        <span className="agent-kind">{s.kind === 'PROFILE' ? (p.flag ? 'Flag' : 'Profile update') : s.kind === 'CONTACT' ? 'New person' : p.channel === 'LINKEDIN' ? (p.linkedin_type === 'MESSAGE' ? 'LinkedIn message' : 'LinkedIn note') : 'Email draft'}</span>
         <strong>{s.person_name}</strong>
         <span className="muted">{[s.kind === 'PROFILE' ? p.current?.title : p.title, company].filter(Boolean).join(' · ')}</span>
         {s.kind === 'PROFILE' ? <ProfileChanges p={p}/> : s.kind === 'CONTACT' ? <>
@@ -203,6 +212,11 @@ const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\.
 /** Old -> new for each field Instinct wants to change on a known person. */
 function ProfileChanges({ p }: { p: any }) {
   const cur = p.current || {}
+  if (p.flag) return <>
+    <p className="profile-flag">{p.flag === 'WRONG_PERSON' ? 'Wrong person for this company' : 'Has left the company'}: approving hides {cur.name || 'them'}.</p>
+    {p.reason && <p>{p.reason}</p>}
+    <div className="agent-links">{(p.evidence_urls || []).slice(0, 4).map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer">{hostOf(u)} <ExternalLink size={12}/></a>)}</div>
+  </>
   const rows: [string, string | null | undefined, string | null | undefined][] = [
     ['Name', cur.name, p.full_name], ['Title', cur.title, p.title], ['Department', cur.department, p.department],
     ['LinkedIn', cur.linkedin_url, p.linkedin_url], ['Email', cur.email, p.email],
@@ -216,7 +230,7 @@ function ProfileChanges({ p }: { p: any }) {
   </>
 }
 
-type LedgerRow = { submission_id: string; kind: string; status: string; name: string; company?: string; title?: string; linkedin_url?: string; has_email?: boolean; changed?: Record<string, [string | null, string]> | null; complete?: boolean; submitted_at: string; reviewed_at?: string | null }
+type LedgerRow = { submission_id: string; kind: string; channel?: string; linkedin_type?: string; body_length?: number; molecule?: string; sent_at?: string | null; status: string; name: string; company?: string; title?: string; linkedin_url?: string; has_email?: boolean; changed?: Record<string, [string | null, string]> | null; complete?: boolean; submitted_at: string; reviewed_at?: string | null }
 
 /** Every person Instinct added or completed, newest first. */
 export function AgentLedger() {
@@ -227,13 +241,13 @@ export function AgentLedger() {
   const approved = rows.filter(r => r.status === 'APPROVED')
   const shown = open ? rows : rows.slice(0, 8)
   return <section className="panel agent-ledger">
-    <div className="panelhead"><h3><Bot size={18}/> Instinct ledger</h3><span className="muted">{approved.filter(r => r.kind === 'PROFILE').length} profiles completed · {approved.filter(r => r.kind === 'CONTACT').length} people added · {rows.filter(r => r.status === 'PENDING').length} waiting</span></div>
+    <div className="panelhead"><h3><Bot size={18}/> Instinct ledger</h3><span className="muted">{approved.filter(r => r.kind === 'PROFILE').length} profiles completed · {approved.filter(r => r.kind === 'CONTACT').length} people added · {rows.filter(r => r.kind === 'DRAFT').length} drafts · {rows.filter(r => r.status === 'PENDING').length} waiting</span></div>
     <table><thead><tr><th>Person</th><th>Company</th><th>What</th><th>Filled</th><th>Status</th><th>Date</th></tr></thead><tbody>
       {shown.map(r => <tr key={r.submission_id}>
         <td><strong>{r.name}</strong>{r.title && <small className="profile-line">{r.title}</small>}</td>
         <td>{r.company}</td>
-        <td>{r.kind === 'PROFILE' ? 'Profile update' : 'New person'}</td>
-        <td>{r.changed ? Object.keys(r.changed).join(', ') : [r.title && 'title', r.linkedin_url && 'LinkedIn', r.has_email && 'email'].filter(Boolean).join(', ')}{r.complete ? ' · complete' : ''}</td>
+        <td>{r.kind === 'PROFILE' ? (r.changed && 'hidden' in r.changed ? 'Flag: hidden' : 'Profile update') : r.kind === 'DRAFT' ? (r.channel === 'EMAIL' ? 'Email draft' : r.linkedin_type === 'MESSAGE' ? 'LinkedIn message' : 'LinkedIn note') : 'New person'}</td>
+        <td>{r.kind === 'DRAFT' ? `${r.body_length || 0} chars${r.molecule ? ' · ' + r.molecule : ''}${r.sent_at ? ' · sent' : ''}` : r.changed ? Object.keys(r.changed).join(', ') : [r.title && 'title', r.linkedin_url && 'LinkedIn', r.has_email && 'email'].filter(Boolean).join(', ')}{r.complete ? ' · complete' : ''}</td>
         <td><span className="statusbadge">{r.status.toLowerCase()}</span></td>
         <td>{new Date(r.reviewed_at || r.submitted_at).toLocaleDateString()}</td>
       </tr>)}
