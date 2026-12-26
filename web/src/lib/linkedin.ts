@@ -73,11 +73,18 @@ export function companyKeyword(company?: string | null): string {
   return pick === pick.toUpperCase() && /\p{L}{2}/u.test(pick) ? pick.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, sep, c) => sep + c.toUpperCase()).replace(/(['’])S$/i, '$1s') : pick
 }
 
+/** Years after which a paper's affiliation is too old to search by: people move on
+ *  (ALZA, from a 2004 paper, is long part of J&J), and LinkedIn ANDs every keyword. */
+export const STALE_AFFILIATION_YEARS = 5
+
 /** The saved profile when there is one, otherwise a LinkedIn people search for the person's
- *  name (expanded from their email when the name is only initials) + one company word. */
-export function linkedinLink(name: string, company?: string | null, profileUrl?: string | null, email?: string | null): { url: string; kind: 'profile' | 'search' } {
+ *  name (expanded from their email when the name is only initials) + one company word.
+ *  The company word is left out when it only comes from an old paper (knownSince). */
+export function linkedinLink(name: string, company?: string | null, profileUrl?: string | null, email?: string | null, knownSince?: string | null, now = new Date()): { url: string; kind: 'profile' | 'search' } {
   if (isLinkedInProfile(profileUrl)) return { url: profileUrl.trim(), kind: 'profile' }
-  const keywords = [fullName(name, email), companyKeyword(company)].filter(Boolean).join(' ')
+  const since = knownSince ? Number(String(knownSince).slice(0, 4)) : NaN
+  const stale = Number.isFinite(since) && now.getFullYear() - since > STALE_AFFILIATION_YEARS
+  const keywords = [fullName(name, email), stale ? '' : companyKeyword(company)].filter(Boolean).join(' ')
   return { url: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}`, kind: 'search' }
 }
 

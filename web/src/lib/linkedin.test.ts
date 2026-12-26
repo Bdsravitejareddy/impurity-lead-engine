@@ -51,4 +51,9 @@ describe('linkedin search keywords', () => {
     expect(connectionNote({ name })).toMatch(/^Hi Alberto,/)
     expect(discoveryMessage({ name })).toMatch(/^Thanks for connecting, Alberto\./)
   })
+  it('searches by name only when the company comes from an old paper', () => {
+    const now = new Date('2026-12-26')
+    expect(keywords(linkedinLink('Marika Kamberi', 'ALZA Corporation', null, null, '2004-05-01', now).url)).toBe('Marika Kamberi')
+    expect(keywords(linkedinLink('Marika Kamberi', 'ALZA Corporation', null, null, '2023-05-01', now).url)).toBe('Marika Kamberi Alza')
+  })
 })
