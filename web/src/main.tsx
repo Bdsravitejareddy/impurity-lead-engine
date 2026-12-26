@@ -22,6 +22,7 @@ import { findBuyers, companyKey, type BuyerCompany } from './lib/compoundFinder'
 import { research, type ResearchResult } from './lib/research'
 import { connectionNote, discoveryMessage, fullName, linkedinLink, normalizeProfileUrl } from './lib/linkedin'
 import { AgentInbox, AgentKeys, AgentLedger, SendQueue } from './components/InstinctAgent'
+import { DataIssues } from './components/DataIssues'
 import Landing from './components/Landing';
 import { fetchLabelFacts, type LabelFacts } from './lib/moleculeLabel';
 import { signInEmail } from './lib/guest';
@@ -110,7 +111,7 @@ function Research({data,readOnly}:{data:any;readOnly:boolean}){const [q,setQ]=us
  const copy=async(key:string,text:string)=>{try{await navigator.clipboard.writeText(text);setCopied(key);setTimeout(()=>setCopied(''),1600)}catch{}};
  const people=(result?.people||[]).filter(p=>only==='all'||(only==='contacts'?p.inContacts:Boolean(p.email)));
  const examples=['Sitagliptin','N-nitroso sitagliptin','Apixaban EP impurity B','Empagliflozin','Ranolazine'];
- return <div className="content research"><SendQueue readOnly={readOnly}/><AgentInbox readOnly={readOnly}/><AgentLedger/><section className="panel research-hero"><span className="eyebrow">RESEARCH</span><h2>Who should we talk to about <em>{result?.query.raw||'a molecule'}</em>?</h2><p className="muted">Type a drug or an impurity name. You get people ranked by how strong a reason there is to pitch them: your own contacts linked to it first, then authors of recent impurity papers at companies that make or sell it, each with a first line you can send.</p>
+ return <div className="content research"><SendQueue readOnly={readOnly}/><AgentInbox readOnly={readOnly}/><DataIssues readOnly={readOnly}/><AgentLedger/><section className="panel research-hero"><span className="eyebrow">RESEARCH</span><h2>Who should we talk to about <em>{result?.query.raw||'a molecule'}</em>?</h2><p className="muted">Type a drug or an impurity name. You get people ranked by how strong a reason there is to pitch them: your own contacts linked to it first, then authors of recent impurity papers at companies that make or sell it, each with a first line you can send.</p>
   <form className="search research-search" onSubmit={e=>{e.preventDefault();run()}}><Microscope size={20}/><input autoFocus placeholder="e.g. sitagliptin, N-nitroso apixaban, empagliflozin EP impurity" value={q} onChange={e=>setQ(e.target.value)}/><button className="search-button" type="submit" disabled={busy}>{busy?'Researching…':'Research'}</button></form>
   {!result&&<div className="research-examples">{examples.map(x=><button type="button" className="chip" key={x} onClick={()=>run(x)}>{x}</button>)}</div>}</section>
  {busy&&<section className="panel"><p className="muted">Checking your contacts, FDA approvals, US listings and Europe PMC papers…</p></section>}

@@ -672,3 +672,5 @@ a.brief-name:hover{color:var(--violet)}
 .agent-ledger{margin-bottom:20px}
 .agent-ledger table{width:100%}
 .profile-flag{font-weight:600;color:#9a3412 !important}
+.data-issues .old-value{text-decoration:line-through;color:var(--ink-3, #8a8a99)}
+.fix-input{padding:8px 10px;border-radius:10px;border:1px solid var(--glass-edge);font:14px var(--ui)}

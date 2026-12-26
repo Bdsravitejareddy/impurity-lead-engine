@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import socket
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -179,42 +180,65 @@ def _page_names(html: str) -> str:
     return " ".join(re.sub(r"\s+", " ", part) for part in parts).casefold()
 
 
+@dataclass(frozen=True)
+class DomainCheck:
+    """The outcome of checking a website against a company name.
+
+    status is VERIFIED (host set), FAILED (the homepage answered 200 and is
+    not the company's: reason says why), BLOCKED (robots.txt, an error status,
+    a timeout: nothing was learned) or UNKNOWN (the name has no distinctive word).
+    """
+    status: str
+    host: str | None = None
+    reason: str = ""
+
+
+def check_domain(http, candidate: str, company_name: str, user_agent: str) -> DomainCheck:
+    """verify_domain, telling "fetched and failed" apart from "could not fetch"."""
+    tokens = _name_tokens(company_name)
+    if not tokens:
+        return DomainCheck("UNKNOWN", reason="no_distinctive_word")
+    base = f"https://{candidate}"
+    try:
+        robots = RobotsPolicy.fetch(http, base, user_agent)
+        if robots.disallow_all or not robots.can_fetch(base + "/"):
+            return DomainCheck("BLOCKED", reason="robots")
+        response = http.get(base + "/", headers={"User-Agent": user_agent})
+    except (httpx.HTTPError, ValueError):
+        return DomainCheck("BLOCKED", reason="unreachable")
+    status = getattr(response, "status_code", 0)
+    if status != 200:
+        return DomainCheck("BLOCKED", reason=f"http_{status}")
+    host = urlparse(str(getattr(response, "url", base))).netloc.lower().removeprefix("www.") or candidate
+    html = getattr(response, "text", "") or ""
+    head = html[:300_000]
+    text = _TAGS.sub(" ", head)
+    if _PARKED_HOST.match(host):
+        return DomainCheck("FAILED", reason="parked")
+    if _SHOP.search(text):
+        return DomainCheck("FAILED", reason="shop")
+    # The site must say it is in the industry: in its title or description, or
+    # several times in its text. A ski resort that mentions a pharmacy once
+    # (breckenridge.com) is not "BRECKENRIDGE PHARM".
+    description = " ".join(m.group(1) for m in [_DESCRIPTION.search(head)] if m)
+    if not _INDUSTRY_CUE.search(_page_names(head) + " " + description) and len(_INDUSTRY_CUE.findall(text)) < 3:
+        return DomainCheck("FAILED", reason="not_industry")
+    if tokens[0] not in host.replace("-", ""):
+        return DomainCheck("FAILED", reason="host_mismatch")
+    names = _page_names(html)
+    title_words = set(re.sub(r"[^a-z0-9 ]", " ", names).split())
+    if not all(token in title_words for token in tokens):
+        return DomainCheck("FAILED", reason="title_mismatch")
+    return DomainCheck("VERIFIED", host=host)
+
+
 def verify_domain(http, candidate: str, company_name: str, user_agent: str) -> str | None:
     """Return the verified host when the site's title names the company.
 
     The first distinctive word must be in the host, and every distinctive word
     in the page title or site name, so parked or unrelated domains are rejected.
     """
-    tokens = _name_tokens(company_name)
-    if not tokens:
-        return None
-    base = f"https://{candidate}"
-    try:
-        robots = RobotsPolicy.fetch(http, base, user_agent)
-        if robots.disallow_all or not robots.can_fetch(base + "/"):
-            return None
-        response = http.get(base + "/", headers={"User-Agent": user_agent})
-    except (httpx.HTTPError, ValueError):
-        return None
-    if getattr(response, "status_code", 0) != 200:
-        return None
-    host = urlparse(str(getattr(response, "url", base))).netloc.lower().removeprefix("www.") or candidate
-    html = getattr(response, "text", "") or ""
-    head = html[:300_000]
-    text = _TAGS.sub(" ", head)
-    if _PARKED_HOST.match(host) or _SHOP.search(text):
-        return None
-    # The site must say it is in the industry: in its title or description, or
-    # several times in its text. A ski resort that mentions a pharmacy once
-    # (breckenridge.com) is not "BRECKENRIDGE PHARM".
-    description = " ".join(m.group(1) for m in [_DESCRIPTION.search(head)] if m)
-    if not _INDUSTRY_CUE.search(_page_names(head) + " " + description) and len(_INDUSTRY_CUE.findall(text)) < 3:
-        return None
-    names = _page_names(html)
-    title_words = set(re.sub(r"[^a-z0-9 ]", " ", names).split())
-    if tokens[0] not in host.replace("-", "") or not all(token in title_words for token in tokens):
-        return None
-    return host
+    return check_domain(http, candidate, company_name, user_agent).host
 
 
 def discover_missing_domains(settings, *, client=None, http=None, limit: int = DOMAIN_LOOKUPS_PER_RUN,

@@ -25,8 +25,14 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 | `agent_ledger` | `{"p_days": 90}` | Every person the agent added or completed and every draft it wrote (type, length, lead, sent or not), with status, what changed and whether the profile is now complete |
 | `agent_profile_queue` | `{"p_limit": 25, "p_offset": 0, "p_region": null}` | Every visible person whose profile has gaps (analytical / QC / regulatory first, then no title yet, then the rest; best leads and international first within that; `p_limit` up to 100), with needs, company, leads and where we found them; `to_complete` / `complete` counts |
 | `agent_profile_skip` | `{"p": {...}}` | `NOT_FOUND` (skip 30 days, free) or `WRONG_PERSON` / `LEFT_COMPANY` with `evidence_urls` (a flag; approval hides the person) |
+| `agent_data_issues` | `{"p_limit": 50}` | Open data problems found by the daily data-quality check |
+| `agent_propose_fix` | `{"p": {...}}` | Propose a fix for an issue (`issue_id`) or report a new one (`kind`, `company_id` / `contact_id`, `other_company_id` for duplicates), with `evidence_urls`. Kinds: COMPANY_NAME, COMPANY_DOMAIN, COMPANY_COUNTRY, DUPLICATE_COMPANY, CONTACT_WRONG_COMPANY, CONTACT_EMAIL, OTHER |
 | `agent_my_submissions` | `{"p_days": 14}` | Your own submissions with `linkedin_type`, `body_length`, status and review note |
 | `agent_usage` | `{}` | Submissions used / limit / remaining in the rolling 24 hours, pending reviews, approved drafts not sent |
+
+## Data quality
+- The `data quality` workflow runs daily in GitHub Actions (after the crawl): it re-checks websites against their homepages, clears university/webmail domains, and flags garbled names, missing countries, duplicate companies and people at the wrong firm into `data_issues`. Safe fixes are applied automatically; the rest appear under **Data fixes** on the Research page. The summary is committed to `reports/data-quality/README.md`.
+- Instinct reports and proposes fixes with `agent_propose_fix` instead of in chat. A website it proposes is applied automatically once the daily check verifies the homepage names the company.
 
 ## Working order
 1. `agent_profile_queue`: complete each person (`agent_submit_profile`) or `agent_profile_skip` them.
