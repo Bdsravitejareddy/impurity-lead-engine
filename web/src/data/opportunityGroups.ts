@@ -110,7 +110,7 @@ export function newestLeads(leads: any[], limit = 15): any[] {
     .slice(0, limit)
 }
 
-export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[], options: { query?: string; priority?: string; readiness?: string; newWithin?: number; now?: number } = {}) {
+export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[], options: { query?: string; priority?: string; readiness?: string; newWithin?: number; region?: string; now?: number } = {}) {
   const query = String(options.query || '').trim().toLowerCase()
   return groups.map((group) => {
     const opportunities = group.opportunities.filter((lead) => {
@@ -118,7 +118,8 @@ export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[]
       const matchesPriority = !options.priority || lead.opportunity?.priority === options.priority
       const matchesReadiness = !options.readiness || options.readiness === ((lead.contacts || []).length ? 'ready' : 'research')
       const matchesNew = !options.newWithin || isNewLead(lead, options.newWithin, options.now)
-      return matchesQuery && matchesPriority && matchesReadiness && matchesNew
+      const matchesRegion = !options.region || (lead.account?.region || 'INTERNATIONAL') === options.region
+      return matchesQuery && matchesPriority && matchesReadiness && matchesNew && matchesRegion
     })
     return opportunities.length ? { ...group, opportunities, moleculeCount: opportunities.length } : null
   }).filter(Boolean) as CompanyOpportunityGroup[]
