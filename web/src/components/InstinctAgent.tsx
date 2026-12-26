@@ -28,11 +28,14 @@ Every call: POST, JSON body, headers
   x-agent-key: <the agent key I save for you; never put it in chat>
   Content-Type: application/json
 
-1. agent_jobs            {"p_limit": 25}
-   HOT/HIGH leads, fewest reachable people first: opportunity_id, company, domain, molecule, score,
-   rationale, target_roles, known_contacts (skip these), already_submitted, open_research.
+1. agent_jobs            {"p_limit": 25, "p_offset": 0}
+   -> {total, offset, limit, has_more, jobs: [...]}. HOT/HIGH leads, fewest reachable people first:
+   opportunity_id, company, domain (domain_unconfirmed = guessed from contacts' work emails), country,
+   molecule, score, rationale, target_roles, known_contacts (contact_id, name, name_key, title,
+   has_email, email_domain, linkedin: skip these people), already_submitted, open_research.
 2. agent_submit_contact  {"p": {"opportunity_id", "name", "title", "department"?, "email"?, "email_source_url"?,
-   "linkedin_url"?, "evidence_urls": [..at least one..], "reason", "technical_context"?}}
+   "linkedin_url"?, "evidence_urls": [..at least one..], "reason", "technical_context"?,
+   "company_domain"?, "company_country"?}}  (domain/country fill the company's blanks on approval)
    -> {submission_id}. Stays PENDING until a person approves it in the dashboard.
 3. agent_submit_draft    {"p": {"contact_id" OR "contact_submission_id", "opportunity_id"?, "channel": "EMAIL"|"LINKEDIN",
    "subject" (email), "body" (email < 4000 chars, LinkedIn <= 300)}}
