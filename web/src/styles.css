@@ -674,3 +674,4 @@ a.brief-name:hover{color:var(--violet)}
 .profile-flag{font-weight:600;color:#9a3412 !important}
 .data-issues .old-value{text-decoration:line-through;color:var(--ink-3, #8a8a99)}
 .fix-input{padding:8px 10px;border-radius:10px;border:1px solid var(--glass-edge);font:14px var(--ui)}
+.bulk-bar{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 14px}.bulk-group{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border:1px solid var(--line);border-radius:999px;background:#fff;font:14px var(--ui)}.bulk-group button{padding:6px 12px;font-size:13px}

@@ -119,6 +119,15 @@ export function AgentKeys({ readOnly }: { readOnly: boolean }) {
 
 type Submission = { id: string; kind: 'CONTACT' | 'DRAFT' | 'PROFILE'; person_name: string | null; payload: any; contact_id: string | null; created_at: string; companies?: { legal_name: string | null; normalized_name: string } | null }
 
+type InboxGroup = { key: string; label: string; one: string; many: string }
+const INBOX_GROUPS: InboxGroup[] = [
+  { key: 'FLAG', label: 'Flags', one: 'flag', many: 'flags' },
+  { key: 'PROFILE', label: 'Profile updates', one: 'profile update', many: 'profile updates' },
+  { key: 'CONTACT', label: 'New people', one: 'new person', many: 'new people' },
+  { key: 'DRAFT', label: 'Drafts', one: 'draft', many: 'drafts' },
+]
+const groupOf = (s: { kind: string; payload?: any }) => s.kind === 'PROFILE' ? (s.payload?.flag ? 'FLAG' : 'PROFILE') : s.kind
+
 export function AgentInbox({ readOnly }: { readOnly: boolean }) {
   const [items, setItems] = useState<Submission[] | null>(null)
   const [busy, setBusy] = useState('')
@@ -136,11 +145,37 @@ export function AgentInbox({ readOnly }: { readOnly: boolean }) {
     setBusy(''); setMsg(error ? error.message : approve ? `Approved ${s.person_name || ''}.` : 'Rejected.')
     load()
   }
+  // Approve or reject a whole group at once. Reads every pending item of the
+  // group from the database (not just the cards on screen) and reviews them one by one.
+  const reviewAll = async (group: InboxGroup, approve: boolean) => {
+    if (!supabase || readOnly) return
+    const { data, error } = await supabase.from('agent_submissions').select('id,kind,payload,contact_id').eq('status', 'PENDING').limit(1000)
+    if (error) { setMsg(error.message); return }
+    const rows = ((data as any[]) || []).filter(r => groupOf(r) === group.key && (!approve || r.kind !== 'DRAFT' || r.contact_id))
+    if (!rows.length) { setMsg(approve && group.key === 'DRAFT' ? 'Approve the people first; their drafts follow.' : 'Nothing to do.'); return }
+    const what = `${rows.length} ${rows.length === 1 ? group.one : group.many}`
+    if (!window.confirm(`${approve ? 'Approve' : 'Reject'} all ${what}?${approve && group.key === 'FLAG' ? ' Approving hides these people.' : ''}`)) return
+    let done = 0, failed = 0
+    setBusy('*')
+    for (const r of rows) {
+      const { error: e } = await supabase.rpc('review_agent_submission', { p_id: r.id, p_approve: approve, p_note: approve ? null : 'bulk reject' })
+      if (e) failed++; else done++
+      setMsg(`${approve ? 'Approving' : 'Rejecting'} ${what}: ${done + failed} of ${rows.length}…`)
+    }
+    setBusy(''); setMsg(`${approve ? 'Approved' : 'Rejected'} ${done} ${done === 1 ? group.one : group.many}${failed ? `; ${failed} failed` : ''}.`)
+    load()
+  }
   if (!items || items.length === 0) return null
   const people = items.filter(i => i.kind === 'CONTACT').length
   const profiles = items.filter(i => i.kind === 'PROFILE').length
+  const counts = INBOX_GROUPS.map(g => ({ g, n: items.filter(i => groupOf(i) === g.key).length })).filter(x => x.n > 0)
   return <section className="panel agent-inbox">
     <div className="panelhead"><h3><Bot size={18}/> From Instinct</h3><span className="muted">{people} new {people === 1 ? 'person' : 'people'} · {profiles} profile {profiles === 1 ? 'update' : 'updates'} · {items.length - people - profiles} drafts to review</span></div>
+    {!readOnly && <div className="bulk-bar">{counts.map(({ g, n }) => <div className="bulk-group" key={g.key}>
+      <span>{g.label} <b>{n}{items.length >= 60 ? '+' : ''}</b></span>
+      <button className="primary" disabled={busy !== ''} onClick={() => reviewAll(g, true)}><CheckCircle2 size={14}/> Approve all</button>
+      <button className="refresh" disabled={busy !== ''} onClick={() => reviewAll(g, false)}><XCircle size={14}/> Reject all</button>
+    </div>)}</div>}
     {msg && <p className="muted" role="status">{msg}</p>}
     <div className="agent-items">{items.map(s => { const p = s.payload || {}; const company = s.companies?.legal_name || s.companies?.normalized_name || ''
       return <article className={`agent-item ${s.kind.toLowerCase()}`} key={s.id}>
@@ -151,7 +186,7 @@ export function AgentInbox({ readOnly }: { readOnly: boolean }) {
           {p.reason && <p>{p.reason}</p>}
           <div className="agent-links">{p.email && <span>{p.email}</span>}{p.linkedin_url && <a href={p.linkedin_url} target="_blank" rel="noreferrer">LinkedIn <ExternalLink size={12}/></a>}{(p.evidence_urls || []).slice(0, 4).map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer">{(() => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return 'source' } })()} <ExternalLink size={12}/></a>)}</div>
         </> : <>{p.subject && <p><b>{p.subject}</b></p>}<p className="agent-body">{p.body}</p>{!s.contact_id && <p className="muted">Approve the person first.</p>}</>}
-        <div className="agent-actions"><button className="primary" disabled={readOnly || busy === s.id || (s.kind === 'DRAFT' && !s.contact_id)} onClick={() => review(s, true)}><CheckCircle2 size={15}/> Approve</button><button className="refresh" disabled={readOnly || busy === s.id} onClick={() => review(s, false)}><XCircle size={15}/> Reject</button></div>
+        <div className="agent-actions"><button className="primary" disabled={readOnly || busy === s.id || busy === '*' || (s.kind === 'DRAFT' && !s.contact_id)} onClick={() => review(s, true)}><CheckCircle2 size={15}/> Approve</button><button className="refresh" disabled={readOnly || busy === s.id || busy === '*'} onClick={() => review(s, false)}><XCircle size={15}/> Reject</button></div>
       </article> })}</div>
   </section>
 }
