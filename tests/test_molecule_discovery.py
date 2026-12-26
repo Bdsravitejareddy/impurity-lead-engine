@@ -411,3 +411,24 @@ def test_targets_rotate_so_unsearched_leads_go_first():
     assert [row["opportunity_id"] for row in second["opportunities"]] == ["opp-torrent"]
     third = run_molecule_discovery(_settings(molecule_discovery_max_opportunities=1), client=client, fetch_json=replay())
     assert [row["opportunity_id"] for row in third["opportunities"]] == ["opp-merck"]  # oldest search comes round again
+
+
+def test_university_authors_never_count_as_a_short_named_company():
+    from impurity_leads.molecule_discovery import company_match
+    sun = "Sun Pharmaceutical Industries Limited"
+    for affiliation in (
+        "School of Pharmaceutical Sciences (Shenzhen), Shenzhen Campus of Sun Yat-sen University, Shenzhen, China.",
+        "Department of Neurology, The Third Affiliated Hospital of Sun Yat-sen University, Guangzhou 510000, China.",
+        "State Key Laboratory of Oncology in South China, Sun Yat-sen University Cancer Center, Guangzhou",
+    ):
+        assert not company_match(affiliation, sun)
+    assert company_match("Sun Pharmaceutical Industries Ltd, Vadodara, Gujarat, India", sun)
+    assert company_match("Zydus Research Center", "Zydus Lifesciences Limited")
+
+
+def test_legal_forms_and_fda_abbreviations_are_not_distinctive_words():
+    from impurity_leads.molecule_discovery import company_match, company_tokens
+    assert company_tokens("CIPLA USA INC.") == ["cipla"]
+    assert company_tokens("LUPIN PHARMS") == ["lupin"]
+    assert company_match("Analytical Development Laboratory, Cipla Limited, Bangalore", "CIPLA USA INC.")
+    assert company_match("Teva Pharmaceutical Industries Ltd., Tel Aviv, Israel.", "Teva Pharmaceuticals USA")

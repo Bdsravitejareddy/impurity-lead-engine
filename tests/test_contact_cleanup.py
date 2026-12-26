@@ -36,3 +36,20 @@ def test_website_links_and_slogans_are_not_people():
         assert contact_fix({"display_name": junk, "title": "Regulatory news"}) == {"hidden_reason": "not_a_person"}
     for person in ("A V S S Prasad", "Deep Patel", "Dr. Amit Gosar", "A. Lux", "Maria de la Cruz"):
         assert contact_fix({"display_name": person, "title": ""}) is None
+
+
+def test_paper_authors_tied_to_the_wrong_company_are_hidden():
+    from impurity_leads.contact_cleanup import affiliation_fix
+    sun = "Sun Pharmaceutical Industries Limited"
+    hidden = {"hidden_reason": "affiliation_not_company"}
+    assert affiliation_fix(sun, ["Department of Neurology, The Third Affiliated Hospital of Sun Yat-sen University, Guangzhou, China."]) == hidden
+    assert affiliation_fix("Westminster Pharmaceuticals LLC", ["School of Life Sciences, University of Westminster, London"]) == hidden
+    assert affiliation_fix("HETERO LABS", ["Laboratory of Hetero-Organic Compounds, Faculty of Sciences of Bizerte"]) == hidden
+    # Real employees stay.
+    assert affiliation_fix("VIATRIS", ["Global Pharmacology and Toxicology, Viatris, Morgantown, WV, USA."]) is None
+    assert affiliation_fix("Hoffmann-La Roche", ["Roche Innovation Center Philadelphia, Analytical Development"]) is None
+    assert affiliation_fix("Dr. Reddy's Laboratories Limited", ["Dr Reddy's Laboratories Ltd, Bachupally, Hyderabad India Centre, J. N. T. University"]) is None
+    university = ["Department of Chemistry, Yogi Vemana University"]
+    assert affiliation_fix("Dr. Reddy's Laboratories Limited", university, "n@drreddys.com", "VERIFIED_PUBLIC") is None
+    assert affiliation_fix("Dr. Reddy's Laboratories Limited", university, "n@drreddys.com", "ROLE_ONLY") == hidden  # a guessed email
+    assert affiliation_fix(sun, []) is None
