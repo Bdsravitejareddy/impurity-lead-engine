@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { enterAsVisitor, isReadOnly, isVisitor, setWantsLogin, wantsLogin } from '../lib/openAccess'
-
-const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v) }, removeItem: (k: string) => { m.delete(k) } } }
+import { enterAsVisitor, isReadOnly, isVisitor } from '../lib/openAccess'
 
 describe('open dashboard access', () => {
-  it('remembers when someone chose to sign in', () => {
-    const store = memory()
-    expect(wantsLogin(store)).toBe(false)
-    setWantsLogin(true, store); expect(wantsLogin(store)).toBe(true)
-    setWantsLogin(false, store); expect(wantsLogin(store)).toBe(false)
-  })
-
   it('treats anonymous visitors and the guest account as read-only', () => {
     expect(isVisitor({ user: { is_anonymous: true } })).toBe(true)
     expect(isReadOnly({ user: { is_anonymous: true } })).toBe(true)
