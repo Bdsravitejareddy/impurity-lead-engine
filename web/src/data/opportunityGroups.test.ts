@@ -82,3 +82,12 @@ describe('new leads', () => {
     expect(filtered.map(group => group.opportunities.map(lead => lead.opportunity.molecule))).toEqual([['Mirabegron']])
   })
 })
+
+describe('market filter', () => {
+  it('keeps only the chosen market, treating unknown as international', () => {
+    const lead = (company: string, region?: string) => ({ account: { company, company_id: company, region }, opportunity: { priority: 'HIGH', molecule: 'X' }, contacts: [] } as any)
+    const groups = groupCompanyOpportunities([lead('Sun', 'DOMESTIC'), lead('Viatris', 'INTERNATIONAL'), lead('Old')])
+    expect(filterCompanyOpportunityGroups(groups, { region: 'INTERNATIONAL' }).map((g) => g.company?.company)).toEqual(['Viatris', 'Old'])
+    expect(filterCompanyOpportunityGroups(groups, { region: 'DOMESTIC' }).map((g) => g.company?.company)).toEqual(['Sun'])
+  })
+})

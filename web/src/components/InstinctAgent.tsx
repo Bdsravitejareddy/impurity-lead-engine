@@ -28,9 +28,9 @@ Every call: POST, JSON body, headers
   x-agent-key: <the agent key I save for you; never put it in chat>
   Content-Type: application/json
 
-1. agent_jobs            {"p_limit": 25, "p_offset": 0}
-   -> {total, offset, limit, has_more, jobs: [...]}. HOT/HIGH leads, fewest reachable people first:
-   opportunity_id, company, domain (domain_unconfirmed = guessed from contacts' work emails), country,
+1. agent_jobs            {"p_limit": 25, "p_offset": 0, "p_region": "INTERNATIONAL"|"DOMESTIC"? (omit for all)}
+   -> {region, total, offset, limit, has_more, jobs: [...]}. DOMESTIC = India; work INTERNATIONAL first. HOT/HIGH leads, fewest reachable people first:
+   opportunity_id, company, domain (domain_unconfirmed = guessed from contacts' work emails), country, region,
    molecule, score, rationale, target_roles, known_contacts (contact_id, name, name_key, title,
    has_email, email_domain, linkedin: skip these people), already_submitted, open_research.
 2. agent_submit_contact  {"p": {"opportunity_id", "name", "title", "department"?, "email"?, "email_source_url"?,
@@ -47,6 +47,8 @@ Every call: POST, JSON body, headers
 6. agent_outreach        {"p_days": 30} -> recent touches and follow-ups due, to recommend next steps.
 7. agent_usage           {}  -> {used, limit, remaining, next_slot_frees_at, pending_review, approved_unsent_drafts}.
    The cap counts submit calls (contacts, drafts, touches) over a rolling 24 hours; reads are free.
+8. agent_my_submissions  {"p_days": 14} -> your submissions: kind, name, channel, linkedin_type, body_length,
+   status (PENDING/APPROVED/REJECTED), review_note. Check this instead of guessing what was stored.
 
 Rules: only public professional sources; every contact needs evidence URLs; never send anything that is
 not in agent_approved_drafts; LinkedIn messages are sent by Ravi by hand.
