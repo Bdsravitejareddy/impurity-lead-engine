@@ -50,3 +50,6 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 - Instinct may only send drafts returned by `agent_approved_drafts`. LinkedIn messages are sent by hand.
 - Each key has a daily cap (200 submit calls in a rolling 24 hours; reads don't count). Settings shows the count per key; every call is logged in `agent_activity`.
 - Never give the agent the service-role key.
+
+## Raw professional profiles
+A storage-only API for submitting full structured profiles (career, education, publications, colleagues and more) with sources and version history: see [agent-raw-profiles.md](agent-raw-profiles.md).
