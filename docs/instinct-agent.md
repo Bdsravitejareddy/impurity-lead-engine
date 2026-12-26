@@ -1,0 +1,30 @@
+# Instinct agent access
+
+Instinct (the research and outreach assistant) works through six database functions,
+never through tables. Migration: `supabase/migrations/20261228100000_instinct_agent.sql`.
+
+## Setup
+1. Dashboard → Settings → **Instinct agent** → **Create agent key**. The key is shown once;
+   only its SHA-256 hash is stored. Give it to Instinct through its secure save link.
+2. **Copy setup for Instinct** copies the endpoint list (no secret in it) to paste to Instinct.
+3. Revoke a key from the same panel at any time; calls with it fail immediately.
+
+## Calls
+`POST <SUPABASE_URL>/rest/v1/rpc/<function>` with headers `apikey` and
+`Authorization: Bearer` set to the public publishable key, plus `x-agent-key: <agent key>`.
+
+| Function | Body | Does |
+|---|---|---|
+| `agent_jobs` | `{"p_limit": 25}` | HOT/HIGH leads, fewest reachable people first, with known contacts and open research |
+| `agent_submit_contact` | `{"p": {...}}` | A person for a lead: `opportunity_id`, `name`, `title`, `evidence_urls` (required), `email`, `email_source_url`, `linkedin_url`, `reason`, `technical_context` |
+| `agent_submit_draft` | `{"p": {...}}` | Email (`subject`, `body` < 4000) or LinkedIn note (≤ 300) for `contact_id` or `contact_submission_id` |
+| `agent_approved_drafts` | `{}` | Drafts the team approved and that are not sent yet |
+| `agent_log_touch` | `{"p": {...}}` | Log a send/reply/meeting (`submission_id`, `contact_id` or `email`); marks an approved draft sent |
+| `agent_outreach` | `{"p_days": 30}` | Recent touches and follow-ups due |
+
+## Safety
+- Submissions stay `PENDING` until a team member approves them on the Research page;
+  approval creates or fills in the contact with its sources and notes.
+- Instinct may only send drafts returned by `agent_approved_drafts`. LinkedIn messages are sent by hand.
+- Each key has a daily cap (200 submissions by default); every call is logged in `agent_activity`.
+- Never give the agent the service-role key.
