@@ -22,7 +22,7 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 | `agent_log_touch` | `{"p": {...}}` | Log a send/reply/meeting (`submission_id`, `contact_id` or `email`); marks an approved draft sent |
 | `agent_outreach` | `{"p_days": 30}` | Recent touches and follow-ups due |
 | `agent_submit_profile` | `{"p": {...}}` | Complete a known person (`contact_id` from `known_contacts`): `title`, `department`, `linkedin_url`, `email` + `email_source_url`, `full_name` (same surname), `evidence_urls` (required). Approval shows old → new; an approved title replaces the old one, a published email replaces a guessed one |
-| `agent_ledger` | `{"p_days": 90}` | Every person the agent added or completed, with status, what changed and whether the profile is now complete |
+| `agent_ledger` | `{"p_days": 90}` | Every person the agent added or completed and every draft it wrote (type, length, lead, sent or not), with status, what changed and whether the profile is now complete |
 | `agent_my_submissions` | `{"p_days": 14}` | Your own submissions with `linkedin_type`, `body_length`, status and review note |
 | `agent_usage` | `{}` | Submissions used / limit / remaining in the rolling 24 hours, pending reviews, approved drafts not sent |
 

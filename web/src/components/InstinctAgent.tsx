@@ -53,7 +53,8 @@ Every call: POST, JSON body, headers
    "email"?, "email_source_url"? (page that publishes it), "full_name"? (same surname: "A. Lux" -> "Alberto Lux"),
    "evidence_urls": [..at least one..], "reason"?}}  Completes a known person's profile. A person approves it
    (they see old -> new); an approved title replaces the old one. One pending update per person; resubmitting merges.
-10. agent_ledger         {"p_days": 90} -> every person you added or completed: status, what changed, complete or not.
+10. agent_ledger         {"p_days": 90} -> every person you added or completed and every draft you wrote: status, what changed,
+   complete or not. Check it before drafting so nobody gets a second note.
 8. agent_my_submissions  {"p_days": 14} -> your submissions: kind, name, channel, linkedin_type, body_length,
    status (PENDING/APPROVED/REJECTED), review_note. Check this instead of guessing what was stored.
 
@@ -216,7 +217,7 @@ function ProfileChanges({ p }: { p: any }) {
   </>
 }
 
-type LedgerRow = { submission_id: string; kind: string; status: string; name: string; company?: string; title?: string; linkedin_url?: string; has_email?: boolean; changed?: Record<string, [string | null, string]> | null; complete?: boolean; submitted_at: string; reviewed_at?: string | null }
+type LedgerRow = { submission_id: string; kind: string; channel?: string; linkedin_type?: string; body_length?: number; molecule?: string; sent_at?: string | null; status: string; name: string; company?: string; title?: string; linkedin_url?: string; has_email?: boolean; changed?: Record<string, [string | null, string]> | null; complete?: boolean; submitted_at: string; reviewed_at?: string | null }
 
 /** Every person Instinct added or completed, newest first. */
 export function AgentLedger() {
@@ -227,13 +228,13 @@ export function AgentLedger() {
   const approved = rows.filter(r => r.status === 'APPROVED')
   const shown = open ? rows : rows.slice(0, 8)
   return <section className="panel agent-ledger">
-    <div className="panelhead"><h3><Bot size={18}/> Instinct ledger</h3><span className="muted">{approved.filter(r => r.kind === 'PROFILE').length} profiles completed · {approved.filter(r => r.kind === 'CONTACT').length} people added · {rows.filter(r => r.status === 'PENDING').length} waiting</span></div>
+    <div className="panelhead"><h3><Bot size={18}/> Instinct ledger</h3><span className="muted">{approved.filter(r => r.kind === 'PROFILE').length} profiles completed · {approved.filter(r => r.kind === 'CONTACT').length} people added · {rows.filter(r => r.kind === 'DRAFT').length} drafts · {rows.filter(r => r.status === 'PENDING').length} waiting</span></div>
     <table><thead><tr><th>Person</th><th>Company</th><th>What</th><th>Filled</th><th>Status</th><th>Date</th></tr></thead><tbody>
       {shown.map(r => <tr key={r.submission_id}>
         <td><strong>{r.name}</strong>{r.title && <small className="profile-line">{r.title}</small>}</td>
         <td>{r.company}</td>
-        <td>{r.kind === 'PROFILE' ? 'Profile update' : 'New person'}</td>
-        <td>{r.changed ? Object.keys(r.changed).join(', ') : [r.title && 'title', r.linkedin_url && 'LinkedIn', r.has_email && 'email'].filter(Boolean).join(', ')}{r.complete ? ' · complete' : ''}</td>
+        <td>{r.kind === 'PROFILE' ? 'Profile update' : r.kind === 'DRAFT' ? (r.channel === 'EMAIL' ? 'Email draft' : r.linkedin_type === 'MESSAGE' ? 'LinkedIn message' : 'LinkedIn note') : 'New person'}</td>
+        <td>{r.kind === 'DRAFT' ? `${r.body_length || 0} chars${r.molecule ? ' · ' + r.molecule : ''}${r.sent_at ? ' · sent' : ''}` : r.changed ? Object.keys(r.changed).join(', ') : [r.title && 'title', r.linkedin_url && 'LinkedIn', r.has_email && 'email'].filter(Boolean).join(', ')}{r.complete ? ' · complete' : ''}</td>
         <td><span className="statusbadge">{r.status.toLowerCase()}</span></td>
         <td>{new Date(r.reviewed_at || r.submitted_at).toLocaleDateString()}</td>
       </tr>)}
