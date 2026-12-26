@@ -29,3 +29,10 @@ def test_leadership_page_yields_people_with_short_titles():
     people = {c.display_name: c.title for c in extract_contacts_from_html("https://example.com/leadership", html, "Example", datetime.now(timezone.utc))}
     assert "Board of Directors" not in people
     assert people == {"Nilesh D Gupta": "Managing Director", "Ranjana Pathak": "Chief Quality Officer"}
+
+
+def test_website_links_and_slogans_are_not_people():
+    for junk in ("Email alert sign-up", "Explore more", "Quality. One destination. Two paths.", "Sustainable Procurement"):
+        assert contact_fix({"display_name": junk, "title": "Regulatory news"}) == {"hidden_reason": "not_a_person"}
+    for person in ("A V S S Prasad", "Deep Patel", "Dr. Amit Gosar", "A. Lux", "Maria de la Cruz"):
+        assert contact_fix({"display_name": person, "title": ""}) is None

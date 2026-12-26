@@ -84,7 +84,14 @@ _HEADING_WORDS = {
     "the", "committee", "committees", "about", "executive", "executives", "council", "members", "people",
     "profile", "profiles", "overview", "officers", "governance", "investor", "investors", "relations", "media",
     "global", "corporate", "senior", "advisory", "scientific", "meet", "us", "company", "group", "office",
+    # Website links and section titles: "Explore more", "Email alert sign-up", "Sustainable Procurement".
+    "explore", "more", "email", "alert", "alerts", "sign-up", "signup", "subscribe", "sustainable", "sustainability",
+    "procurement", "quality", "destination", "paths", "news", "careers", "products", "services", "solutions",
+    "privacy", "cookie", "cookies", "policy", "download", "downloads", "events", "partners", "suppliers",
+    "regulatory", "learn", "read", "home", "search", "menu", "login", "register", "welcome", "pipeline",
 }
+# Lower-case words allowed inside a name: "Ludwig van Beethoven", "Maria de la Cruz".
+_NAME_PARTICLES = {"de", "van", "von", "der", "den", "da", "di", "du", "la", "le", "bin", "al", "dos", "del", "y", "e"}
 TITLE_MAX = 120
 
 
@@ -93,7 +100,14 @@ def _plausible_name(value: str) -> bool:
     normalized = normalize_person_name(clean)
     if not (normalized and _NAME_RE.match(clean.replace("Dr. ", "").replace("Dr ", ""))):
         return False
-    words = [word.lower().strip(".,") for word in clean.split()]
+    raw = clean.split()
+    words = [word.lower().strip(".,") for word in raw]
+    # Names are capitalised ("Explore more" is a link), and only initials end in a full stop
+    # ("Quality. One destination. Two paths." is a slogan).
+    if any(word[:1].islower() and word not in _NAME_PARTICLES for word in raw):
+        return False
+    if any(word.endswith(".") and len(word.rstrip(".")) > 2 and word.rstrip(".").lower() not in {"dr", "mr", "mrs", "ms", "jr", "sr", "prof"} for word in raw):
+        return False
     # "Board of Directors", "The Management Team", "Key Contacts".
     return not any(word in _HEADING_WORDS for word in words) and "of" not in words
 
