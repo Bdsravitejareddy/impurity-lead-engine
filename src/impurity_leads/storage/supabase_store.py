@@ -3,7 +3,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from impurity_leads.contacts.models import RankedContact
 from impurity_leads.models import Opportunity, Signal
-from impurity_leads.normalize import normalize_company_name, normalize_molecule_name
+from impurity_leads.normalize import better_company_name, normalize_company_name, normalize_molecule_name
 from impurity_leads.contacts.normalize import normalize_person_name, person_name_compatibility
 
 
@@ -60,12 +60,15 @@ class SupabaseLeadStore:
         self.client = client
         self._contact_aliases: dict[tuple[str, str], str] = {}
         self._company_aliases = company_aliases
+        self._legal_names: dict[str, str | None] = {}
 
     def _company_aliases_map(self) -> dict[str, tuple[str, str]]:
         if self._company_aliases is None:
             table = self.client.table("companies")
             try:
-                self._company_aliases = company_alias_map(load_company_rows(self.client)) if hasattr(table, "select") else {}
+                rows = load_company_rows(self.client) if hasattr(table, "select") else []
+                self._company_aliases = company_alias_map(rows)
+                self._legal_names = {str(row["id"]): row.get("legal_name") for row in rows if row.get("id")}
             except Exception:
                 self._company_aliases = {}
         return self._company_aliases
@@ -80,8 +83,11 @@ class SupabaseLeadStore:
     def _company_id(self, company_name: str) -> str:
         company_id, normalized, existing = self._resolve_company(company_name)
         row = {"id": company_id, "normalized_name": normalized, "last_seen_at": datetime.now(timezone.utc).isoformat()}
-        if not existing:
+        # A new row takes the source's name; a stored row upgrades an abbreviated
+        # name ("LEADING") when a source spells it out ("Leading Pharma, LLC").
+        if not existing or (company_id in self._legal_names and better_company_name(self._legal_names[company_id], company_name)):
             row["legal_name"] = company_name
+            self._legal_names[company_id] = company_name
         # A stored row keeps its key (normalized_name is unique) and display name.
         self.client.table("companies").upsert(row, on_conflict="id").execute()
         return company_id

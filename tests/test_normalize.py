@@ -20,7 +20,18 @@ def test_company_normalization_strips_stacked_and_international_suffixes():
     ]
     for group in groups:
         assert len({normalize_company_name(name) for name in group}) == 1, group
-    assert normalize_company_name("Dr. Reddy's Laboratories Pvt. Ltd.") == "dr reddys laboratories"
+    assert normalize_company_name("Dr. Reddy's Laboratories Pvt. Ltd.") == "dr reddys"
+
+
+def test_drugs_fda_abbreviations_join_the_full_company_name():
+    from impurity_leads.normalize import better_company_name
+    assert normalize_company_name("BRECKENRIDGE PHARM") == normalize_company_name("Breckenridge Pharmaceutical, Inc.") == "breckenridge"
+    assert normalize_company_name("SUN PHARM INDS INC") == normalize_company_name("Sun Pharmaceutical Industries Ltd") == "sun"
+    assert normalize_company_name("ZYDUS HLTHCARE") == normalize_company_name("Zydus Lifesciences") == "zydus"
+    assert normalize_company_name("Labs") == "labs"  # one-word names are never stripped
+    assert better_company_name("LEADING", "Leading Pharma, LLC")
+    assert not better_company_name("Glenmark Pharmaceuticals Limited", "GLENMARK PHARMS LTD")
+    assert not better_company_name("Teva", None)
     assert normalize_company_name("Hoffmann-La Roche") == "hoffmann la roche"
     # Merck KGaA (Darmstadt) and Merck & Co. (Rahway) are different companies.
     assert normalize_company_name("Merck KGaA") != normalize_company_name("Merck & Co., Inc.")
