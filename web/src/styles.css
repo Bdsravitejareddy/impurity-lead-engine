@@ -231,3 +231,16 @@ th{background:rgba(255,255,255,.35)}
 .outreach-badge{background:rgba(110,158,60,.16);color:var(--green-deep)}
 td small{display:block}
 @media(max-width:760px){.outreach-form{grid-template-columns:1fr 1fr}.outreach-form .wide{grid-column:1/-1}}
+
+/* Claude's analysis panel on the lead page */
+.claude-analysis{border-left:3px solid var(--accent, #4f46e5)}
+.claude-analysis .verdict{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:#eef2ff;color:#3730a3}
+.claude-analysis .verdict-pursue{background:#dcfce7;color:#166534}
+.claude-analysis .verdict-watch{background:#fef3c7;color:#92400e}
+.claude-analysis .verdict-noise{background:#f3f4f6;color:#4b5563}
+.analysisrow{display:grid;grid-template-columns:130px 1fr;gap:12px;padding:8px 0;border-top:1px solid #eef0f3}
+.analysisrow span{font-size:12px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:.03em}
+.analysisrow p{margin:0}
+.analysislinks{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 4px}
+.claude-analysis .small{font-size:12px;margin-top:8px}
+@media (max-width:640px){.analysisrow{grid-template-columns:1fr;gap:2px}}
