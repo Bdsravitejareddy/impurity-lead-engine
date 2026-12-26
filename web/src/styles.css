@@ -554,3 +554,47 @@ small.profile-line{font:italic 500 16px/1.3 var(--serif)!important;color:var(--i
 .theme-network .aura-motif-wrap{-webkit-mask-image:radial-gradient(ellipse at 50% 50%,transparent 0,transparent 30%,#000 75%);mask-image:radial-gradient(ellipse at 50% 50%,transparent 0,transparent 30%,#000 75%)}
 /* Ten nav pills on one line down to 1001px */
 @media(min-width:1001px) and (max-width:1360px){.sidebar{gap:12px!important;padding:10px 20px!important}.sidebar nav{flex-wrap:nowrap;gap:4px}.navitem{padding:0 10px!important;font-size:13.5px;height:34px}.brandlogo{height:32px}}
+
+/* Today bubbles */
+.bubbles{padding:24px 26px}
+.bubbles-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}
+.bubbles-head h3{margin:0;font:600 26px var(--serif)}
+.bubbles-head p{margin:4px 0 0;font-size:15px}
+.bubbles-legend{display:flex;flex-wrap:wrap;gap:8px}
+.legend-chip{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--glass-edge);background:var(--glass-strong);font:500 14px var(--ui);color:var(--ink);cursor:pointer}
+.legend-chip i{width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.7)}
+.legend-chip b{font-weight:600;color:var(--ink-2)}
+.legend-chip.off{opacity:.45}
+.legend-chip.off i{background:#c9c4d6!important}
+.bubbles-field{position:relative;height:clamp(360px,44vh,520px);margin-top:16px;border-radius:22px;background:radial-gradient(ellipse at 50% 40%,rgba(255,255,255,.7),rgba(255,255,255,.25) 70%);overflow:hidden;touch-action:pan-y}
+.bubbles-empty{position:absolute;inset:0;display:grid;place-items:center;font-size:16px}
+.bubble{position:absolute;left:0;top:0;border:0;padding:0;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#fff;
+  background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.75),color-mix(in srgb,var(--c) 70%,#fff) 22%,var(--c) 62%,color-mix(in srgb,var(--c) 75%,#000) 100%);
+  box-shadow:0 10px 26px color-mix(in srgb,var(--c) 40%,transparent),inset 0 -6px 14px rgba(0,0,0,.12);will-change:transform;transition:filter .2s}
+.bubble:hover,.bubble:focus-visible{filter:brightness(1.08) saturate(1.1);outline:none;z-index:3;box-shadow:0 0 0 4px rgba(255,255,255,.9),0 14px 34px color-mix(in srgb,var(--c) 55%,transparent)}
+.bubble.overdue{box-shadow:0 0 0 3px #E05A4F,0 10px 26px rgba(224,90,79,.4)}
+.bubble-text{max-width:86%;font-weight:600;line-height:1.12;font-family:var(--ui);text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;pointer-events:none}
+.bubble-tip{position:absolute;right:16px;top:16px;max-width:340px;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.94);box-shadow:var(--lift);border-left:4px solid var(--c);pointer-events:none;z-index:4}
+.bubble-tip span{font:500 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
+.bubble-tip strong{display:block;margin-top:4px;font:600 20px var(--serif);color:var(--ink)}
+.bubble-tip p{margin:4px 0 6px;font-size:14.5px;color:var(--ink-2)}
+.bubble-tip em{font-style:normal;font:600 13.5px var(--ui);color:var(--c)}
+@media(max-width:700px){.bubbles-field{height:420px}.bubble-tip{right:12px;left:12px;max-width:none}}
+
+/* People briefs on the lead page */
+.briefs .brief{padding:16px 0;border-top:1px solid var(--line)}
+.briefs .brief:first-of-type{border-top:0}
+.brief-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.brief-name{font:600 22px var(--serif);color:var(--ink);text-decoration:none}
+a.brief-name:hover{color:var(--violet)}
+.brief-head span{display:block;font-size:14.5px;color:var(--ink-2)}
+.brief-head .brief-headline{display:inline-block;padding:6px 12px;border-radius:999px;background:rgba(91,63,208,.08);color:var(--violet);font:500 14px var(--ui)}
+.brief .eyebrow{display:block;margin-top:12px}
+.brief-works{margin:6px 0 0;padding-left:18px;font-size:15px;line-height:1.5;color:var(--ink)}
+.brief-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.evidencetag.inferred{background:rgba(233,162,59,.14);color:#9a6412}
+.brief-more{margin-top:10px}
+.brief-more summary{cursor:pointer;font:500 14px var(--ui);color:var(--muted)}
+.brief-more[open] summary{margin-bottom:8px}
+.molecule-why{color:var(--muted)}
+.molecule-summary{-webkit-line-clamp:4!important;font-size:14.5px!important;color:var(--ink-2)!important;min-height:0!important}
