@@ -432,3 +432,12 @@ def test_legal_forms_and_fda_abbreviations_are_not_distinctive_words():
     assert company_tokens("LUPIN PHARMS") == ["lupin"]
     assert company_match("Analytical Development Laboratory, Cipla Limited, Bangalore", "CIPLA USA INC.")
     assert company_match("Teva Pharmaceutical Industries Ltd., Tel Aviv, Israel.", "Teva Pharmaceuticals USA")
+
+
+def test_a_different_kind_of_firm_with_the_same_word_does_not_match():
+    from impurity_leads.molecule_discovery import company_match
+    ascend = "Ascend Laboratories, LLC"
+    assert not company_match("Ascend Advanced Therapies GmbH, Fraunhoferstrasse 9b, Planegg, Germany.", ascend)
+    assert company_match("Ascend Laboratories LLC, Parsippany, NJ", ascend)
+    assert company_match("Sun Pharma Advanced Research Company Ltd, Vadodara", "Sun Pharmaceutical Industries Limited")
+    assert company_match("Hetero Drugs Ltd, Hyderabad", "HETERO LABS")  # short name rule

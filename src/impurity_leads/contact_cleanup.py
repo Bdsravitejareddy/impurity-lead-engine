@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 from impurity_leads.contacts.extract import TITLE_MAX, _clean_title, _plausible_name
-from impurity_leads.molecule_discovery import NON_COMPANY_WORDS, _words, company_match, company_tokens
+from impurity_leads.molecule_discovery import NON_COMPANY_WORDS, _words, company_match, company_tokens, different_firm
 from impurity_leads.seed_sources import _paged
 
 
@@ -57,9 +57,11 @@ def affiliation_fix(company: str, affiliations: list[str], email: str | None = N
     domain = (email or "").split("@")[-1].lower() if email_status == "VERIFIED_PUBLIC" else ""
     if domain and any(token in domain for token in tokens):  # narendram@drreddys.com
         return None
-    for affiliation in affiliations:
+    # One-word names are fully judged by company_match; a longer name may be
+    # written partly ("Roche Innovation Center" for "Hoffmann-La Roche").
+    for affiliation in affiliations if len(tokens) > 1 else []:
         words = set(_words(affiliation))
-        if not (words & NON_COMPANY_WORDS) and words & tokens:
+        if not (words & NON_COMPANY_WORDS) and words & tokens and not different_firm(affiliation, company):
             return None  # names the company and nothing academic: keep ("Roche Innovation Center")
     return {"hidden_reason": "affiliation_not_company"}
 

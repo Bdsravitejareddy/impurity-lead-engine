@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Bot, CheckCircle2, Copy, ExternalLink, KeyRound, XCircle } from 'lucide-react'
+import { Bot, CheckCircle2, Clock, Copy, ExternalLink, KeyRound, Send, XCircle } from 'lucide-react'
 import { supabase } from '../data/supabase'
+import { formatAt, scheduleSends } from '../lib/sendSchedule'
 
 // Instinct, the research and outreach agent, works through a few database
 // functions with a revocable key (see docs/instinct-agent.md). Team members
@@ -51,7 +52,8 @@ Every call: POST, JSON body, headers
    status (PENDING/APPROVED/REJECTED), review_note. Check this instead of guessing what was stored.
 
 Rules: only public professional sources; every contact needs evidence URLs; never send anything that is
-not in agent_approved_drafts; LinkedIn messages are sent by Ravi by hand.
+not in agent_approved_drafts; LinkedIn messages are sent by Ravi by hand from the dashboard's
+Send queue, which logs each send and reply (do not log those LinkedIn sends again).
 Voice: never mention SVAK or any supplier. LinkedIn is discovery, not sales: ask how they source impurity
 reference standards, intermediates and other materials (pharmacopeia, catalogue, custom synthesis, in-house)
 and what is hardest (lead time, characterisation data, price). Short, specific to their work, no pitch. Daily cap per key: 200 submissions.`
@@ -127,5 +129,62 @@ export function AgentInbox({ readOnly }: { readOnly: boolean }) {
         </> : <>{p.subject && <p><b>{p.subject}</b></p>}<p className="agent-body">{p.body}</p>{!s.contact_id && <p className="muted">Approve the person first.</p>}</>}
         <div className="agent-actions"><button className="primary" disabled={readOnly || busy === s.id || (s.kind === 'DRAFT' && !s.contact_id)} onClick={() => review(s, true)}><CheckCircle2 size={15}/> Approve</button><button className="refresh" disabled={readOnly || busy === s.id} onClick={() => review(s, false)}><XCircle size={15}/> Reject</button></div>
       </article> })}</div>
+  </section>
+}
+
+type QueueRow = { submission_id: string; contact_id: string | null; name: string; title?: string; linkedin_url?: string; company?: string; country?: string; region?: string; channel?: string; linkedin_type?: string; body?: string; subject?: string; approved_at?: string; sent_at?: string | null; reply?: string | null }
+const MY_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+/** Approved drafts that Ravi sends by hand, each at a suggested time in the
+ * recipient's working day, spaced apart. Logging each send and reply feeds the
+ * daily outreach report (reports/outreach in the repo). */
+export function SendQueue({ readOnly }: { readOnly: boolean }) {
+  const [rows, setRows] = useState<QueueRow[] | null>(null)
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const load = async () => {
+    if (!supabase) { setRows([]); return }
+    const { data, error } = await supabase.rpc('team_send_queue')
+    setRows(error ? [] : (data as QueueRow[]) || [])
+  }
+  useEffect(() => { load() }, [])
+  const log = async (r: QueueRow, outcome: string) => {
+    if (!supabase || readOnly) return
+    setBusy(r.submission_id)
+    const { error } = await supabase.rpc('team_log_send', { p_submission_id: r.submission_id, p_outcome: outcome })
+    setBusy(''); setMsg(error ? error.message : outcome === 'SENT' ? `Logged: sent to ${r.name}.` : `Logged: ${outcome.toLowerCase().replace('_', ' ')} from ${r.name}.`)
+    load()
+  }
+  const copy = async (r: QueueRow) => { await navigator.clipboard.writeText(r.body || ''); setMsg(`Copied the ${r.linkedin_type === 'MESSAGE' ? 'message' : 'note'} for ${r.name}.`) }
+  if (!rows || rows.length === 0) return null
+  const unsent = scheduleSends(rows.filter(r => !r.sent_at), new Date(), rows.filter(r => r.sent_at).map(r => new Date(r.sent_at as string)))
+  const waiting = rows.filter(r => r.sent_at && !r.reply)
+  const label = (r: QueueRow) => r.channel === 'EMAIL' ? 'Email' : r.linkedin_type === 'MESSAGE' ? 'LinkedIn message' : 'LinkedIn note'
+  return <section className="panel agent-inbox send-queue">
+    <div className="panelhead"><h3><Send size={18}/> Send queue</h3><span className="muted">{unsent.length} to send · {waiting.length} awaiting reply · you send each one yourself</span></div>
+    {msg && <p className="muted" role="status">{msg}</p>}
+    <div className="agent-items">{unsent.map(r => <article className="agent-item draft" key={r.submission_id}>
+      <span className="agent-kind">{label(r)}</span>
+      <span className="send-time"><Clock size={14}/> {formatAt(r.suggestedAt, MY_ZONE)} <span className="muted">({formatAt(r.suggestedAt, r.zone)} their time)</span></span>
+      <strong>{r.name}</strong>
+      <span className="muted">{[r.title, r.company].filter(Boolean).join(' · ')}</span>
+      <p className="agent-body">{r.body}</p>
+      <div className="agent-actions">
+        <button className="refresh" onClick={() => copy(r)}><Copy size={15}/> Copy</button>
+        {r.linkedin_url && <a className="refresh" href={r.linkedin_url} target="_blank" rel="noreferrer">Open LinkedIn <ExternalLink size={13}/></a>}
+        <button className="primary" disabled={readOnly || busy === r.submission_id} onClick={() => log(r, 'SENT')}><CheckCircle2 size={15}/> I sent it</button>
+      </div>
+    </article>)}
+    {waiting.map(r => <article className="agent-item draft" key={r.submission_id}>
+      <span className="agent-kind">Sent {new Date(r.sent_at as string).toLocaleDateString()}</span>
+      <strong>{r.name}</strong>
+      <span className="muted">{[r.title, r.company].filter(Boolean).join(' · ')}</span>
+      <div className="agent-actions">
+        <button className="primary" disabled={readOnly || busy === r.submission_id} onClick={() => log(r, 'REPLIED')}>Replied</button>
+        <button className="refresh" disabled={readOnly || busy === r.submission_id} onClick={() => log(r, 'MEETING_BOOKED')}>Meeting</button>
+        <button className="refresh" disabled={readOnly || busy === r.submission_id} onClick={() => log(r, 'NOT_INTERESTED')}>Not interested</button>
+        <button className="refresh" disabled={readOnly || busy === r.submission_id} onClick={() => log(r, 'NO_REPLY')}>No reply</button>
+      </div>
+    </article>)}</div>
   </section>
 }

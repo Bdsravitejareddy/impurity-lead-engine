@@ -41,7 +41,13 @@ _COMMON_WORDS = {
 # Parking services redirect to hosts like ww16.example.com.
 _PARKED_HOST = re.compile(r"^ww\d+\.")
 # A pharma company's homepage mentions what it does; parked or unrelated sites do not.
-_INDUSTRY_CUE = re.compile(r"pharm|medicin|therapeut|patient|clinical|biotech|oncolog|drug|generic|health ?care|life ?science", re.I)
+_INDUSTRY_CUE = re.compile(r"pharm|medicin|therapeut|patient|clinical|biotech|oncolog|drug|generic|health ?care|life ?science|tablet|capsul|formulat|dosage|cdmo|effervescent", re.I)
+# Online shops (consumer pharmacies, grey-market sellers) are never a manufacturer's site.
+# Read from the visible text only: company WordPress sites carry shop markup
+# ("add-to-cart" classes) without selling anything.
+_SHOP = re.compile(r"add to (?:cart|basket)|in den warenkorb|warenkorb|shopping cart|buy now|jetzt kaufen", re.I)
+_DESCRIPTION = re.compile(r"""<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)""", re.I)
+_TAGS = re.compile(r"<script.*?</script>|<style.*?</style>|<[^>]+>", re.I | re.S)
 _TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 _SITE_NAME = re.compile(r"""<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)""", re.I)
 
@@ -194,7 +200,15 @@ def verify_domain(http, candidate: str, company_name: str, user_agent: str) -> s
         return None
     host = urlparse(str(getattr(response, "url", base))).netloc.lower().removeprefix("www.") or candidate
     html = getattr(response, "text", "") or ""
-    if _PARKED_HOST.match(host) or not _INDUSTRY_CUE.search(html[:300_000]):
+    head = html[:300_000]
+    text = _TAGS.sub(" ", head)
+    if _PARKED_HOST.match(host) or _SHOP.search(text):
+        return None
+    # The site must say it is in the industry: in its title or description, or
+    # several times in its text. A ski resort that mentions a pharmacy once
+    # (breckenridge.com) is not "BRECKENRIDGE PHARM".
+    description = " ".join(m.group(1) for m in [_DESCRIPTION.search(head)] if m)
+    if not _INDUSTRY_CUE.search(_page_names(head) + " " + description) and len(_INDUSTRY_CUE.findall(text)) < 3:
         return None
     names = _page_names(html)
     title_words = set(re.sub(r"[^a-z0-9 ]", " ", names).split())

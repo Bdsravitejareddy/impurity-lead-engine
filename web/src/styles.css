@@ -661,3 +661,5 @@ a.brief-name:hover{color:var(--violet)}
 .landing-pursue small{font:12px var(--ui);opacity:.8}
 @media(prefers-reduced-motion:reduce){.landing-bottle{animation:none}}
 @media(max-width:1000px){.landing-top{grid-template-columns:auto 1fr}.landing-top nav{display:none}.landing-hero{grid-template-columns:1fr;text-align:left}.landing-art{order:-1}.landing-bottle{width:180px}.landing-side{justify-self:start;text-align:left}}
+.send-time{display:flex;align-items:center;gap:6px;font:600 14px var(--ui);color:var(--ink)}
+.send-queue a.refresh{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
