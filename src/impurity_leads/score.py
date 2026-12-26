@@ -78,3 +78,43 @@ def score_signals(signals: list[Signal], is_vendor: bool = False, now: datetime 
     latest_event = max((s.event_date for s in signals if s.event_date), default=None)
     raw += urgency_bonus(latest_event, now)
     return max(0, min(100, raw))
+
+
+# --- Buyer fit -----------------------------------------------------------------
+# Generic makers buy impurity reference standards for every ANDA they file and
+# maintain; large originators mostly make their own in-house. Trial volume
+# alone pushed originators (AstraZeneca, Pfizer...) to the top of the list.
+GENERIC_FILER_BONUS = 10
+ORIGINATOR_PENALTY = 15
+_ORIGINATORS = (
+    "astrazeneca", "pfizer", "merck sharp", "merck & co", "merck and co", "msd ", "novartis", "roche", "genentech",
+    "sanofi", "glaxosmithkline", "gsk", "johnson & johnson", "janssen", "abbvie", "bristol-myers", "bristol myers",
+    "eli lilly", "lilly", "bayer", "boehringer", "takeda", "amgen", "gilead", "regeneron", "vertex", "novo nordisk",
+    "astellas", "daiichi", "eisai", "biogen", "otsuka", "chugai", "ipsen", "ucb ",
+)
+# Generic arms of originator groups are buyers.
+_GENERIC_ARMS = ("sandoz", "viatris", "mylan", "teva", "hikma", "amneal", "apotex")
+
+
+def is_originator(company_name: str | None) -> bool:
+    name = f" {(company_name or '').lower()} "
+    if any(arm in name for arm in _GENERIC_ARMS):
+        return False
+    return any(term in name for term in _ORIGINATORS)
+
+
+def buyer_fit(company_name: str | None, signals: list[Signal]) -> tuple[int, str | None]:
+    """Score adjustment for how likely the company is to buy standards, and why."""
+    if any(str(s.source_record_id or "").upper().startswith("ANDA") for s in signals):
+        return GENERIC_FILER_BONUS, "generic (ANDA) filer"
+    if is_originator(company_name):
+        return -ORIGINATOR_PENALTY, "originator (usually makes its own standards)"
+    return 0, None
+
+
+def score_with_fit(company_name: str | None, signals: list[Signal], now: datetime | None = None) -> int:
+    base = score_signals(signals, now=now)
+    if base == 0:
+        return 0
+    adjustment, _ = buyer_fit(company_name, signals)
+    return max(0, min(100, base + adjustment))

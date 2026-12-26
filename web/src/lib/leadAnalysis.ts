@@ -28,3 +28,9 @@ export async function fetchLeadAnalysis(opportunityId: string): Promise<LeadAnal
   const { data, error } = await supabase.from('lead_analyses').select('*').eq('opportunity_id', opportunityId).maybeSingle()
   return error ? null : (data as LeadAnalysis | null)
 }
+
+export async function fetchLeadAnalyses(): Promise<LeadAnalysis[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase.from('lead_analyses').select('*').order('analysed_at', { ascending: false }).limit(1000)
+  return error ? [] : ((data || []) as LeadAnalysis[])
+}

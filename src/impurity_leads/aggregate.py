@@ -3,7 +3,7 @@ from datetime import datetime
 
 from impurity_leads.models import Opportunity, Signal
 from impurity_leads.normalize import normalize_company_name, normalize_molecule_name
-from impurity_leads.score import IMPURITY_SIGNAL_TYPES, score_signals
+from impurity_leads.score import IMPURITY_SIGNAL_TYPES, buyer_fit, score_with_fit
 
 _ROLE_MAP = {
     "impurity_characterization": ["Head/Director Analytical R&D"],
@@ -52,7 +52,8 @@ def aggregate_candidates(signals: list[Signal], now: datetime | None = None) -> 
         company = Counter(s.company_name for s in group).most_common(1)[0][0]
         molecule = Counter(s.molecule_name for s in group).most_common(1)[0][0]
         unique = list({s.fingerprint: s for s in group}.values())
-        score = score_signals(unique, now=now)
+        score = score_with_fit(company, unique, now=now)
+        _, fit_reason = buyer_fit(company, unique)
         signal_types = {s.signal_type for s in unique}
         priority = _priority(score, signal_types)
 
@@ -64,7 +65,7 @@ def aggregate_candidates(signals: list[Signal], now: datetime | None = None) -> 
                     roles.append(role)
 
         latest = max((s.event_date or s.discovered_at for s in unique), default=None)
-        rationale = "; ".join(sorted({s.signal_type.replace("_", " ") for s in unique}))
+        rationale = "; ".join(sorted({s.signal_type.replace("_", " ") for s in unique}) + ([fit_reason] if fit_reason else []))
         output.append({
             "company_name": company,
             "molecule_name": molecule,
