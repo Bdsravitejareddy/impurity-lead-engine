@@ -32,7 +32,8 @@ from uuid import NAMESPACE_URL, uuid5
 from impurity_leads.contacts.normalize import normalize_person_name, person_name_compatibility
 import re
 
-from impurity_leads.molecule_discovery import ORCID_API, _orcid_date, _words, affiliation_matches, company_tokens
+from impurity_leads.molecule_discovery import (ORCID_API, INDUSTRY_WORDS, NON_COMPANY_WORDS, _orcid_date, _words,
+                                              affiliation_matches, company_match, company_tokens)
 
 OPENALEX_API = "https://api.openalex.org"
 SOURCE_KIND = "PROFILE_ENRICHMENT"
@@ -94,36 +95,6 @@ def author_affiliations(author: dict[str, Any]) -> list[dict[str, Any]]:
 
 # Institutions that are never the employer we mean (a university or a heritage
 # agency that happens to share a word with a company name).
-NON_COMPANY_WORDS = {"university", "universiteit", "universitat", "universitaet", "universidad", "universite", "universita", "universidade",
-                     "college", "institute", "institut", "instituto", "istituto", "school", "academy", "museum", "hospital", "clinic",
-                     "agency", "council", "foundation", "society", "ministry", "centre", "center", "faculty", "polytechnic"}
-INDUSTRY_WORDS = {"pharma", "pharmaceutical", "pharmaceuticals", "laboratories", "laboratory", "labs", "ltd", "limited", "inc", "llc",
-                  "gmbh", "ag", "corp", "corporation", "company", "healthcare", "therapeutics", "biosciences", "lifesciences", "plc",
-                  "pvt", "bv", "nv", "spa", "kk", "industries", "biotech", "biopharma", "generics", "drugs", "chemicals"}
-
-
-def company_match(affiliation: str | None, company: str) -> bool:
-    """affiliation_matches, made safe for short company names.
-
-    Each ";"-separated affiliation is checked on its own. Academic and public
-    bodies never count. When the company has only one distinctive word
-    ("HERITAGE", "RISING", "SUN"), that word alone is not enough: the
-    affiliation must also read like a company (an industry word) or start
-    with that word in a short name ("Granules India (India)").
-    """
-    tokens = company_tokens(company)
-    for segment in re.split(r"[;|]", affiliation or ""):
-        if not affiliation_matches(segment, company):
-            continue
-        words = _words(segment)
-        if set(words) & NON_COMPANY_WORDS:
-            continue
-        if len(tokens) == 1 and not (set(words) & INDUSTRY_WORDS) and not (words and words[0] == tokens[0] and len(words) <= 3):
-            continue
-        return True
-    return False
-
-
 def company_affiliations(author: dict[str, Any], company: str) -> list[dict[str, Any]]:
     return [row for row in author_affiliations(author) if company_match(row["name"], company)]
 

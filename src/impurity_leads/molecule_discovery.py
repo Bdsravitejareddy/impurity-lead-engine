@@ -66,6 +66,9 @@ _GENERIC_COMPANY_WORDS = {
     "life", "sciences", "science", "private", "pvt", "nyrt", "plc", "limited", "ltd", "inc", "co",
     "corp", "corporation", "company", "group", "holdings", "the", "and", "of", "gmbh", "ag", "sa",
     "kgaa", "industries", "healthcare", "therapeutics", "biosciences", "llc", "bv", "nv", "spa", "srl",
+    # Legal forms and Drugs@FDA abbreviations ("CIPLA USA INC.", "LUPIN PHARMS", "SUN PHARM INDS").
+    "usa", "us", "pharms", "pharm", "inds", "hlthcare", "intl", "international", "therap", "generics",
+    "incorporated", "llp", "lp", "kg", "se", "kk", "ab",
 }
 _EMAIL = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
 
@@ -97,6 +100,41 @@ def affiliation_matches(affiliation: str | None, company: str) -> bool:
         return False
     words = set(_words(affiliation))
     return all(token in words for token in tokens)
+
+
+# Shared with profile_enrichment: "Sun Yat-sen University" must never count as Sun Pharma.
+NON_COMPANY_WORDS = {"university", "universiteit", "universitat", "universitaet", "universidad", "universite", "universita", "universidade",
+                     "college", "institute", "institut", "instituto", "istituto", "school", "academy", "museum", "hospital", "clinic",
+                     "agency", "council", "foundation", "society", "ministry", "faculty", "polytechnic"}
+# Not "centre"/"center": companies run research centres ("Zydus Research Centre").
+# Not "laboratory": academic labs use it ("Laboratory of Hetero-Organic Compounds").
+INDUSTRY_WORDS = {"pharma", "pharmaceutical", "pharmaceuticals", "laboratories", "labs", "ltd", "limited", "inc", "llc",
+                  "gmbh", "ag", "corp", "corporation", "company", "healthcare", "therapeutics", "biosciences", "lifesciences", "plc",
+                  "pvt", "bv", "nv", "spa", "kk", "industries", "biotech", "biopharma", "generics", "drugs", "chemicals"}
+
+
+def company_match(affiliation: str | None, company: str) -> bool:
+    """affiliation_matches, made safe for short company names.
+
+    Each ";"-separated affiliation is checked on its own. Academic and public
+    bodies never count. When the company has only one distinctive word
+    ("HERITAGE", "RISING", "SUN"), that word alone is not enough: the
+    affiliation must also read like a company (an industry word) or start
+    with that word in a short name ("Granules India (India)").
+    """
+    tokens = company_tokens(company)
+    # Each comma part on its own: one author line often lists a company and a
+    # university ("Dr Reddy's Laboratories Ltd, ..., J. N. T. University").
+    for segment in re.split(r"[;|,]", affiliation or ""):
+        if not affiliation_matches(segment, company):
+            continue
+        words = _words(segment)
+        if set(words) & NON_COMPANY_WORDS:
+            continue
+        if len(tokens) == 1 and not (set(words) & INDUSTRY_WORDS) and not (words and words[0] == tokens[0] and len(words) <= 3):
+            continue
+        return True
+    return False
 
 
 def molecule_names(name: str, synonyms: list[str] | tuple[str, ...] = ()) -> list[str]:
@@ -314,7 +352,7 @@ def publication_people(item: dict[str, Any], target: OpportunityTarget, *, requi
     raw_authors = (item.get("authorList") or {}).get("author") or []
     people: list[DiscoveredPerson] = []
     for candidate in extract_authors(item, technical_text=text):
-        if not affiliation_matches(candidate.affiliation, target.company_name) or _FORMER.search(candidate.affiliation or ""):
+        if not company_match(candidate.affiliation, target.company_name) or _FORMER.search(candidate.affiliation or ""):
             continue
         author = raw_authors[candidate.author_order - 1] if candidate.author_order - 1 < len(raw_authors) else {}
         name = _display_name(author, candidate.name)
@@ -371,7 +409,7 @@ def orcid_positions(payload: dict[str, Any], company: str) -> tuple[list[Positio
         for summary in group.get("summaries") or []:
             row = summary.get("employment-summary") or {}
             organisation = str((row.get("organization") or {}).get("name") or "")
-            if not affiliation_matches(organisation, company):
+            if not company_match(organisation, company):
                 continue
             start, start_precision = _orcid_date(row.get("start-date"))
             end, _ = _orcid_date(row.get("end-date"))
@@ -433,7 +471,7 @@ def patentsview_url(target: OpportunityTarget, *, size: int = 10) -> str:
 
 def patent_people(patent: dict[str, Any], target: OpportunityTarget) -> list[DiscoveredPerson]:
     assignees = [str(row.get("assignee_organization") or "") for row in patent.get("assignees") or []]
-    if not any(affiliation_matches(name, target.company_name) for name in assignees):
+    if not any(company_match(name, target.company_name) for name in assignees):
         return []
     text = f"{patent.get('patent_title') or ''} {patent.get('patent_abstract') or ''}"
     if not _mentions(text, molecule_names(target.molecule_name, target.molecule_synonyms)):
