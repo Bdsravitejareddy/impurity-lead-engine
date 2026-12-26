@@ -13,13 +13,71 @@ export function normalizeProfileUrl(url: string): string | null {
   return m ? `https://www.linkedin.com/${m[1].toLowerCase()}/${m[2]}` : null
 }
 
-const cleanName = (name: string) => name.replace(/,?\s*(ph\.?d\.?|m\.?sc\.?|mba|dr\.?)$/i, '').replace(/^(dr|mr|ms|mrs|prof)\.?\s+/i, '').trim()
-const cleanCompany = (company: string) => company.replace(/\b(pvt|private|ltd|limited|inc|llc|gmbh|ag|corp|corporation|co|plc|usa|u\.s\.a)\b\.?/gi, '').replace(/[,.]+/g, ' ').replace(/\s+/g, ' ').trim()
+const HONORIFIC = /^(dr|mr|mrs|ms|miss|prof|professor|sir)\.?$/i
+const DEGREE = /^(ph\.?\s?d\.?|d\.?\s?phil\.?|m\.?\s?sc\.?|b\.?\s?sc\.?|m\.?\s?s\.?|b\.?\s?s\.?|m\.?\s?d\.?|mba|m\.?\s?pharm\.?|b\.?\s?pharm\.?|pharm\.?\s?d\.?|r\.?\s?ph\.?|jr\.?|sr\.?|ii|iii|iv|frsc|cchem)$/i
+const isInitial = (word: string) => /^\p{L}\.?$/u.test(word)
 
-/** The saved profile when there is one, otherwise a LinkedIn people search for name + company. */
-export function linkedinLink(name: string, company?: string | null, profileUrl?: string | null): { url: string; kind: 'profile' | 'search' } {
+/** "Dr. Ian W. Ashworth, Ph.D." -> "Ian Ashworth": no honorifics, degrees or middle initials. */
+const cleanName = (name: string) => {
+  const segments = name.split(',').filter((seg, i) => i === 0 || !seg.trim().split(/\s+/).every(w => !w || DEGREE.test(w)))
+  const words = segments.join(' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  while (words.length > 1 && HONORIFIC.test(words[0])) words.shift()
+  while (words.length > 1 && DEGREE.test(words[words.length - 1])) words.pop()
+  return words.filter((word, i) => i === 0 || i === words.length - 1 || !isInitial(word)).join(' ')
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '')
+const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
+const ROLE_INBOX = new Set(['info', 'sales', 'qa', 'qc', 'admin', 'contact', 'contacts', 'office', 'hello', 'support', 'enquiry', 'enquiries', 'inquiry', 'inquiries', 'mail', 'email', 'service', 'services', 'help', 'hr', 'jobs', 'careers', 'marketing', 'export', 'exports', 'purchase', 'procurement', 'regulatory', 'quality', 'team', 'noreply', 'no', 'reply', 'webmaster', 'orders', 'business', 'bd', 'customer', 'customerservice', 'accounts', 'finance', 'rnd', 'rd', 'lab', 'labs', 'pharma'])
+
+/** "A. Lux" + alberto.lux@… -> "Alberto Lux". Only when the display name is initials plus a
+ *  surname and the email's local part holds a first name with the same initial and the same
+ *  surname; otherwise the cleaned name unchanged. Role inboxes (info@, sales@…) never count. */
+export function fullName(name: string, email?: string | null): string {
+  const clean = cleanName(name)
+  const words = clean.split(' ')
+  if (words.length < 2 || !email || !email.includes('@')) return clean
+  const initials = words.slice(0, -1)
+  if (!initials.every(isInitial)) return clean
+  const surname = words[words.length - 1]
+  const local = email.split('@')[0].toLowerCase().replace(/\+.*$/, '')
+  const parts = local.split(/[._-]+/).map(p => p.replace(/\d+/g, '')).filter(Boolean)
+  if (parts.length < 2 || parts.some(p => ROLE_INBOX.has(p))) return clean
+  const initial = fold(initials[0])
+  const first = [parts[0], parts[parts.length - 1]]
+  const last = [parts[parts.length - 1], parts[0]]
+  for (let i = 0; i < 2; i++) {
+    if (fold(last[i]) === fold(surname) && first[i].length >= 2 && fold(first[i]).startsWith(initial) && fold(first[i]) !== fold(surname)) return `${titleCase(first[i])} ${surname}`
+  }
+  return clean
+}
+
+// Legal forms, Drugs@FDA abbreviations and generic industry words. LinkedIn ANDs every
+// keyword, so "HERITAGE PHARMS INC" finds nobody while "Heritage" does. Mirrors
+// _GENERIC_COMPANY_WORDS in src/impurity_leads/molecule_discovery.py.
+const GENERIC_COMPANY_WORDS = new Set([
+  'pharmaceuticals', 'pharmaceutical', 'pharma', 'laboratories', 'laboratory', 'labs', 'lab', 'lifesciences',
+  'life', 'sciences', 'science', 'private', 'pvt', 'nyrt', 'plc', 'limited', 'ltd', 'inc', 'co',
+  'corp', 'corporation', 'company', 'group', 'holdings', 'the', 'and', 'of', 'gmbh', 'ag', 'sa',
+  'kgaa', 'industries', 'healthcare', 'therapeutics', 'biosciences', 'llc', 'bv', 'nv', 'spa', 'srl',
+  'usa', 'us', 'pharms', 'pharm', 'inds', 'hlthcare', 'intl', 'international', 'therap', 'generics',
+  'incorporated', 'llp', 'lp', 'kg', 'se', 'kk', 'ab', 'dr',
+])
+
+/** The company's most distinctive word for a LinkedIn search ("Dr. Reddy's Laboratories Limited" -> "Reddy's"). */
+export function companyKeyword(company?: string | null): string {
+  const words = (company || '').replace(/\([^)]*\)/g, ' ').replace(/\./g, '').split(/[\s,&/+]+/).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean)
+  const key = (w: string) => w.toLowerCase().replace(/['’`]s$/, '')
+  const kept = words.filter(w => !GENERIC_COMPANY_WORDS.has(key(w)))
+  const pick = kept.find(w => key(w).length >= 3) || kept[0] || words[0] || ''
+  return pick === pick.toUpperCase() && /\p{L}{2}/u.test(pick) ? pick.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, sep, c) => sep + c.toUpperCase()).replace(/(['’])S$/i, '$1s') : pick
+}
+
+/** The saved profile when there is one, otherwise a LinkedIn people search for the person's
+ *  name (expanded from their email when the name is only initials) + one company word. */
+export function linkedinLink(name: string, company?: string | null, profileUrl?: string | null, email?: string | null): { url: string; kind: 'profile' | 'search' } {
   if (isLinkedInProfile(profileUrl)) return { url: profileUrl.trim(), kind: 'profile' }
-  const keywords = [cleanName(name), cleanCompany(company || '')].filter(Boolean).join(' ')
+  const keywords = [fullName(name, email), companyKeyword(company)].filter(Boolean).join(' ')
   return { url: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}`, kind: 'search' }
 }
 

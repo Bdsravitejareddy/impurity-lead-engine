@@ -6,7 +6,7 @@ describe('linkedin', () => {
     expect(linkedinLink('Jia Guo', 'Roche', 'https://www.linkedin.com/in/jia-guo-123')).toEqual({ url: 'https://www.linkedin.com/in/jia-guo-123', kind: 'profile' })
     const s = linkedinLink('Dr. Benjamin Roembke, Ph.D.', 'Teva Pharmaceuticals USA, Inc.', 'https://orcid.org/0000')
     expect(s.kind).toBe('search')
-    expect(decodeURIComponent(s.url)).toBe('https://www.linkedin.com/search/results/people/?keywords=Benjamin Roembke Teva Pharmaceuticals')
+    expect(decodeURIComponent(s.url)).toBe('https://www.linkedin.com/search/results/people/?keywords=Benjamin Roembke Teva')
   })
 
   it('recognises and cleans profile links', () => {

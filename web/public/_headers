@@ -1,0 +1,47 @@
+# Cloudflare Pages response headers (copied to dist/ by Vite).
+# Rules for the same header are joined, not replaced, so the paths below must
+# not overlap: no catch-all /* rule.
+
+# Hashed build output: the file name changes whenever the content does.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The app shell and its client-side routes always revalidate, so a deploy is
+# picked up on the next load. Any route not listed here gets the Pages default,
+# public, max-age=0, must-revalidate, which behaves the same.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/today
+  Cache-Control: no-cache
+/overview
+  Cache-Control: no-cache
+/opportunities
+  Cache-Control: no-cache
+/opportunities/*
+  Cache-Control: no-cache
+/contacts
+  Cache-Control: no-cache
+/contacts/*
+  Cache-Control: no-cache
+/molecules/*
+  Cache-Control: no-cache
+/research
+  Cache-Control: no-cache
+/buyers
+  Cache-Control: no-cache
+/pipeline
+  Cache-Control: no-cache
+/evidence
+  Cache-Control: no-cache
+/crawler
+  Cache-Control: no-cache
+/settings
+  Cache-Control: no-cache
+
+# Logos are not hashed; a day of caching, then revalidate.
+/svak-logo.svg
+  Cache-Control: public, max-age=86400
+/svak-icon.svg
+  Cache-Control: public, max-age=86400
