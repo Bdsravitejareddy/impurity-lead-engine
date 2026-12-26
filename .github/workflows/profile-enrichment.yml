@@ -1,0 +1,46 @@
+name: contact profile enrichment
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "audit is read-only; apply writes OpenAlex/ORCID facts to Contact 360"
+        required: true
+        default: apply
+        type: choice
+        options: [audit, apply]
+      limit:
+        description: "most contacts to check this run"
+        required: false
+        default: "150"
+
+permissions:
+  contents: read
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install .
+      - name: Fill empty profiles from OpenAlex and ORCID
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          # Optional free key (openalex.org/settings/api) for a larger daily allowance.
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+        run: python scripts/backfill_profiles.py --mode "${{ inputs.mode || 'apply' }}" --limit "${{ inputs.limit || '150' }}" | tee profile-enrichment-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-enrichment-report
+          path: profile-enrichment-report.json
+          if-no-files-found: ignore
+          retention-days: 14
