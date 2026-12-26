@@ -6,6 +6,7 @@ import type { LeadAnalysis } from './leadAnalysis'
 const DAY = 86_400_000
 export const MAX_PEAKS = 30
 const EDGE = 0.03 // keep the outermost peaks off the chart edges
+const MIN_GAP = 0.022 // leads with the same date are nudged apart so each dot stays clickable
 
 export type Peak = { lead: any; key: string; score: number; days: number; x: number; y: number }
 export type ChromFilter = 'all' | 'pursue' | 'fda'
@@ -54,7 +55,7 @@ export function buildChromatogram(leads: any[], filter: ChromFilter, analyses: L
     .slice(0, MAX_PEAKS)
     .map(p => ({ ...p, key: keyOf(p.lead), x: EDGE + (1 - EDGE * 2) * (1 - p.days / windowDays), y: p.score / 100 }))
     .sort((a, b) => a.x - b.x)
-  return { peaks, windowDays }
+  return { peaks: spread(peaks), windowDays }
 }
 
 export function windowLabel(days: number): string {
@@ -63,11 +64,20 @@ export function windowLabel(days: number): string {
   return `${days} days ago`
 }
 
-/** The trace: a sum of narrow Gaussian peaks, capped at full height. Returns an SVG path in a w×h box. */
-export function tracePath(peaks: Peak[], w = 1000, h = 260, base = 230, top = 36, width = 14): string {
+/** Nudge peaks (sorted by x) at least MIN_GAP apart, keeping them inside the edges. */
+export function spread(peaks: Peak[]): Peak[] {
+  const xs = peaks.map(p => p.x)
+  for (let i = 1; i < xs.length; i++) xs[i] = Math.max(xs[i], xs[i - 1] + MIN_GAP)
+  for (let i = xs.length - 1; i >= 0; i--) xs[i] = Math.min(xs[i], i === xs.length - 1 ? 1 - EDGE : xs[i + 1] - MIN_GAP)
+  for (let i = 0; i < xs.length; i++) xs[i] = Math.max(xs[i], i === 0 ? EDGE : xs[i - 1] + MIN_GAP)
+  return peaks.map((p, i) => ({ ...p, x: xs[i] }))
+}
+
+/** The trace: one narrow Gaussian per lead, the tallest wins where they meet (no merged plateaus). SVG path in a w×h box. */
+export function tracePath(peaks: Peak[], w = 1000, h = 260, base = 230, top = 36, width = 7): string {
   const points: string[] = []
-  for (let x = 0; x <= w; x += 4) {
-    const y = peaks.reduce((sum, p) => { const d = (x - p.x * w) / width; return sum + p.y * Math.exp(-d * d) }, 0)
+  for (let x = 0; x <= w; x += 2) {
+    const y = peaks.reduce((max, p) => { const d = (x - p.x * w) / width; return Math.max(max, p.y * Math.exp(-d * d)) }, 0)
     points.push(`${x} ${(base - Math.min(y, 1) * (base - top)).toFixed(1)}`)
   }
   return 'M' + points.join(' L')
