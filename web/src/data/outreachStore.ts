@@ -33,11 +33,12 @@ export type OutreachSummary = {
   lastTouchAt: string | null
   lastChannel: string | null
   lastOutcome: string | null
+  lastDirection: string | null
   nextStep: string | null
   nextStepDue: string | null
 }
 
-const EMPTY_SUMMARY: OutreachSummary = { touches: 0, outbound: 0, responses: 0, lastTouchAt: null, lastChannel: null, lastOutcome: null, nextStep: null, nextStepDue: null }
+const EMPTY_SUMMARY: OutreachSummary = { touches: 0, outbound: 0, responses: 0, lastTouchAt: null, lastChannel: null, lastOutcome: null, lastDirection: null, nextStep: null, nextStepDue: null }
 
 const time = (value: string | null | undefined) => {
   const parsed = value ? Date.parse(value) : NaN
@@ -63,6 +64,7 @@ export function summarizeTouches(touches: Touch[]): OutreachSummary {
     lastTouchAt: latest.occurred_at,
     lastChannel: latest.channel,
     lastOutcome: latest.outcome,
+    lastDirection: latest.direction,
     nextStep: pending?.next_step || null,
     nextStepDue: pending?.next_step_due || null,
   }
