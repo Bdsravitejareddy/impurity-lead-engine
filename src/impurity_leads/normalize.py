@@ -28,7 +28,25 @@ COMPANY_SUFFIXES = (
     "incorporated", "inc", "limited", "ltd", "llc", "llp", "lp", "plc", "corporation", "corp", "co",
     "ag", "gmbh", "kg", "sa", "nv", "bv", "se", "kk", "pvt", "private", "spa", "srl", "ab", "a s",
     "holdings", "holding", "usa", "us", "pharmaceuticals", "pharmaceutical", "pharma",
+    # Drugs@FDA abbreviates sponsors ("SUN PHARM INDS", "BRECKENRIDGE PHARM", "ZYDUS HLTHCARE").
+    "pharms", "pharm", "inds", "industries", "labs", "laboratories", "hlthcare", "healthcare", "intl",
+    "international", "therap", "therapeutics", "sciences", "lifesciences", "generics", "company",
 )
+
+
+def better_company_name(stored: str | None, incoming: str | None) -> bool:
+    """True when ``incoming`` is a fuller display name for the same company.
+
+    Drugs@FDA gives "LEADING" where the recall gives "Leading Pharma, LLC":
+    a mixed-case name beats an all-caps one, then more words win.
+    """
+    def quality(name: str) -> tuple[bool, int]:
+        return (name != name.upper(), len(name.split()))
+    if not incoming or not incoming.strip():
+        return False
+    if not stored or not stored.strip():
+        return True
+    return quality(incoming.strip()) > quality(stored.strip())
 _COMPANY_SUFFIX = re.compile(r"\s+(?:" + "|".join(COMPANY_SUFFIXES) + r")$")
 
 

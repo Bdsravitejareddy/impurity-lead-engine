@@ -255,3 +255,17 @@ def test_store_loads_company_aliases_lazily_across_pages():
     store = SupabaseLeadStore(client)
     store.save_signal(_signal("ACME AG"))
     assert client.tables["signals"].rows[0][0]["company_id"] == "acme-ag"
+
+
+def test_store_upgrades_an_abbreviated_company_name_once():
+    client = FakeClient()
+    client.tables["companies"] = SelectableTable([
+        {"id": "leading-id", "normalized_name": "leading", "legal_name": "LEADING", "merged_into_company_id": None},
+        {"id": "teva-id", "normalized_name": "teva", "legal_name": "Teva Pharmaceuticals", "merged_into_company_id": None},
+    ])
+    store = SupabaseLeadStore(client)
+    store.save_signal(_signal("Leading Pharma, LLC"))
+    store.save_signal(_signal("LEADING"))
+    store.save_signal(_signal("TEVA PHARMS"))
+    written = [row for row, _ in client.tables["companies"].rows if "legal_name" in row]
+    assert written == [{"id": "leading-id", "normalized_name": "leading", "legal_name": "Leading Pharma, LLC", "last_seen_at": written[0]["last_seen_at"]}]
