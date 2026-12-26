@@ -23,15 +23,31 @@ export function linkedinLink(name: string, company?: string | null, profileUrl?:
   return { url: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}`, kind: 'search' }
 }
 
-/** A connection note that fits LinkedIn's 200-character limit for free accounts. */
+/** A connection note under LinkedIn's 200-character limit for free accounts.
+ *  A conversation, not a pitch: it never names SVAK. */
 export function connectionNote(p: { name: string; molecule?: string | null; paper?: string | null; company?: string | null }): string {
   const first = cleanName(p.name).split(/\s+/)[0] || 'there'
-  const topic = p.molecule ? `${p.molecule} impurity` : 'impurity'
+  const about = p.molecule ? `impurity standards for ${p.molecule}` : 'impurity standards'
   const options = [
-    p.paper ? `Hi ${first}, I read your work on ${p.paper}. I'm with SVAK; we make ${topic} reference standards. Would be glad to connect.` : '',
-    `Hi ${first}, I'm with SVAK; we make ${topic} reference standards and do impurity profiling. Your work at ${cleanCompany(p.company || '') || 'your company'} looks relevant. Glad to connect.`,
-    `Hi ${first}, I'm with SVAK; we make ${topic} reference standards. Glad to connect.`,
-    `Hi ${first}, I work on impurity reference standards at SVAK. Glad to connect.`,
+    p.paper ? `Hi ${first}, I read your work on ${p.paper}. I'm learning how analytical teams source ${about}. Would value your view. Open to connecting?` : '',
+    `Hi ${first}, I'm learning how teams like yours source ${about} and intermediates. Would value your perspective. Open to connecting?`,
+    `Hi ${first}, I'm learning how analytical teams source impurity standards. Would value your view. Open to connecting?`,
   ]
   return options.find(note => note && note.length <= 200) || options[options.length - 1]
+}
+
+/** The first message once they accept: open questions about how they source
+ *  standards and the materials around them. No pitch and no company name. */
+export function discoveryMessage(p: { name: string; molecule?: string | null }): string {
+  const first = cleanName(p.name).split(/\s+/)[0] || 'there'
+  const on = p.molecule ? ` on ${p.molecule}` : ''
+  return [
+    `Thanks for connecting, ${first}. I'm trying to understand how teams handle impurity work${on}. Three quick questions, whenever you have a minute:`,
+    '',
+    '1. Where do you usually get impurity reference standards: pharmacopeia (USP/EP), catalogue suppliers, custom synthesis, or made in-house?',
+    '2. And the intermediates, building blocks and other materials that go with them?',
+    '3. What is the most frustrating part: lead times, characterisation data, price, or something else?',
+    '',
+    "No pitch, I'm just learning. Happy to share what I hear from others if it's useful.",
+  ].join('\n')
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionNote, isLinkedInProfile, linkedinLink, normalizeProfileUrl } from '../lib/linkedin'
+import { connectionNote, discoveryMessage, isLinkedInProfile, linkedinLink, normalizeProfileUrl } from '../lib/linkedin'
 
 describe('linkedin', () => {
   it('uses a saved profile, otherwise searches name + company', () => {
@@ -16,10 +16,14 @@ describe('linkedin', () => {
     expect(normalizeProfileUrl('https://example.com')).toBeNull()
   })
 
-  it('keeps connection notes within 200 characters', () => {
+  it('writes no-pitch notes and questions that never name SVAK', () => {
     const short = connectionNote({ name: 'Jia Guo', molecule: 'Sitagliptin', paper: 'nitrosamines in sitagliptin', company: 'Roche' })
-    expect(short).toBe("Hi Jia, I read your work on nitrosamines in sitagliptin. I'm with SVAK; we make Sitagliptin impurity reference standards. Would be glad to connect.")
+    expect(short).toBe("Hi Jia, I read your work on nitrosamines in sitagliptin. I'm learning how analytical teams source impurity standards for Sitagliptin. Would value your view. Open to connecting?")
     const long = connectionNote({ name: 'A B', molecule: 'X'.repeat(60), paper: 'Y'.repeat(150), company: 'Z'.repeat(80) })
     expect(long.length).toBeLessThanOrEqual(200)
+    const msg = discoveryMessage({ name: 'Dr. Jia Guo', molecule: 'Sitagliptin' })
+    expect(msg).toMatch(/^Thanks for connecting, Jia\./)
+    expect(msg).toMatch(/intermediates, building blocks/)
+    for (const text of [short, long, msg]) expect(text).not.toMatch(/svak/i)
   })
 })
