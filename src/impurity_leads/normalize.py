@@ -46,6 +46,13 @@ def better_company_name(stored: str | None, incoming: str | None) -> bool:
         return False
     if not stored or not stored.strip():
         return True
+    # A fuller name keeps every distinctive word of the stored one, so a
+    # garbled source name ("4Quality Control Pharmaceuticals ALKALOID AD")
+    # never replaces a corrected one ("Alkaloid AD Skopje").
+    def words(name: str) -> set[str]:
+        return {w for w in re.findall(r"[a-z0-9]+", name.casefold()) if len(w) >= 3 and w not in COMPANY_SUFFIXES}
+    if not words(stored) <= words(incoming):
+        return False
     return quality(incoming.strip()) > quality(stored.strip())
 _COMPANY_SUFFIX = re.compile(r"\s+(?:" + "|".join(COMPANY_SUFFIXES) + r")$")
 

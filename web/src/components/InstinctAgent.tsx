@@ -56,7 +56,8 @@ Every call: POST, JSON body, headers
 10. agent_ledger         {"p_days": 90} -> every person you added or completed and every draft you wrote: status, what changed,
    complete or not. Check it before drafting so nobody gets a second note.
 11. agent_profile_queue  {"p_limit": 25, "p_offset": 0, "p_region"?} -> {to_complete, complete, has_more, contacts: [...]}:
-   EVERY visible person whose profile has gaps, best leads first (international first): contact_id, name, title,
+   EVERY visible person whose profile has gaps: analytical / QC / regulatory people first, then no title yet,
+   then the rest; best leads and international first within that. Use p_limit 100. contact_id, name, title,
    linkedin, needs, company, domain, leads, found_in (where we found them, with affiliation).
 12. agent_profile_skip   {"p": {"contact_id", "outcome": "NOT_FOUND"|"WRONG_PERSON"|"LEFT_COMPANY", "reason"?,
    "evidence_urls" (required for WRONG_PERSON / LEFT_COMPANY)}}  NOT_FOUND skips them for 30 days (free);

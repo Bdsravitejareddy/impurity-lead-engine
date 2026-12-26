@@ -23,7 +23,7 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 | `agent_outreach` | `{"p_days": 30}` | Recent touches and follow-ups due |
 | `agent_submit_profile` | `{"p": {...}}` | Complete a known person (`contact_id` from `known_contacts`): `title`, `department`, `linkedin_url`, `email` + `email_source_url`, `full_name` (same surname), `evidence_urls` (required). Approval shows old → new; an approved title replaces the old one, a published email replaces a guessed one |
 | `agent_ledger` | `{"p_days": 90}` | Every person the agent added or completed and every draft it wrote (type, length, lead, sent or not), with status, what changed and whether the profile is now complete |
-| `agent_profile_queue` | `{"p_limit": 25, "p_offset": 0, "p_region": null}` | Every visible person whose profile has gaps (best leads first, international first), with needs, company, leads and where we found them; `to_complete` / `complete` counts |
+| `agent_profile_queue` | `{"p_limit": 25, "p_offset": 0, "p_region": null}` | Every visible person whose profile has gaps (analytical / QC / regulatory first, then no title yet, then the rest; best leads and international first within that; `p_limit` up to 100), with needs, company, leads and where we found them; `to_complete` / `complete` counts |
 | `agent_profile_skip` | `{"p": {...}}` | `NOT_FOUND` (skip 30 days, free) or `WRONG_PERSON` / `LEFT_COMPANY` with `evidence_urls` (a flag; approval hides the person) |
 | `agent_my_submissions` | `{"p_days": 14}` | Your own submissions with `linkedin_type`, `body_length`, status and review note |
 | `agent_usage` | `{}` | Submissions used / limit / remaining in the rolling 24 hours, pending reviews, approved drafts not sent |
