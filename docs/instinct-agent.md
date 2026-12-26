@@ -21,10 +21,11 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 | `agent_approved_drafts` | `{}` | Drafts the team approved and that are not sent yet |
 | `agent_log_touch` | `{"p": {...}}` | Log a send/reply/meeting (`submission_id`, `contact_id` or `email`); marks an approved draft sent |
 | `agent_outreach` | `{"p_days": 30}` | Recent touches and follow-ups due |
+| `agent_usage` | `{}` | Submissions used / limit / remaining in the rolling 24 hours, pending reviews, approved drafts not sent |
 
 ## Safety
 - Submissions stay `PENDING` until a team member approves them on the Research page;
   approval creates or fills in the contact with its sources and notes.
 - Instinct may only send drafts returned by `agent_approved_drafts`. LinkedIn messages are sent by hand.
-- Each key has a daily cap (200 submissions by default); every call is logged in `agent_activity`.
+- Each key has a daily cap (200 submit calls in a rolling 24 hours; reads don't count). Settings shows the count per key; every call is logged in `agent_activity`.
 - Never give the agent the service-role key.
