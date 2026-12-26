@@ -73,7 +73,11 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
   const diagnostics: string[] = []
   // These reads are required to render the live opportunity/contact model.
   // Every request receives an AbortSignal and has a hard deadline.
-  const [opportunities, allOpportunities, signalTotal, contacts, companies, moleculeTotal] = await Promise.all([
+  // Soft merges are read alongside: after duplicate companies are merged, an
+  // opportunity can sit on the kept row while its signals sit on a merged twin,
+  // so the signals read below needs them. Optional so the dashboard keeps
+  // working before the soft-merge migration.
+  const [opportunities, allOpportunities, signalTotal, contacts, companies, moleculeTotal, companyMerges] = await Promise.all([
     runCoreQuery('opportunities', paged(signal => supabase!.from('opportunities').select('*, companies(*), molecules(*)').gte('score', 50).neq('status', 'dismissed').order('score', { ascending: false }).abortSignal(signal)), diagnostics, timeoutMs),
     runCoreQuery('all_opportunities', paged(signal => supabase!.from('opportunities').select('id,status,score,priority,company_id,molecule_id,molecules(canonical_name)').abortSignal(signal)), diagnostics, timeoutMs),
     // Totals only: downloading every signal and molecule row (~10k and ~4k)
@@ -82,11 +86,8 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
     runCoreQuery('contacts', paged(signal => supabase!.from('contacts').select('id,company_id,display_name,title,department,profile_url,primary_email,email_status,primary_phone,phone_status,role_fit_score,contact_confidence,technical_relevance,quality_diagnostics,last_verified_at,merged_into_contact_id').is('merged_into_contact_id', null).is('hidden_reason', null).abortSignal(signal)), diagnostics, timeoutMs),
     runCoreQuery('companies', paged(signal => supabase!.from('companies').select('id,legal_name,normalized_name,domain,country,region,company_type').abortSignal(signal)), diagnostics, timeoutMs),
     runCoreQuery('molecules_count', signal => supabase!.from('molecules').select('id', { count: 'exact', head: true }).abortSignal(signal) as any, diagnostics, timeoutMs),
+    runOptionalQuery('company_merges', paged(signal => supabase!.from('companies').select('id,merged_into_company_id').not('merged_into_company_id', 'is', null).abortSignal(signal)), diagnostics, timeoutMs),
   ])
-  // Read soft merges before signals: after duplicate companies are merged, an
-  // opportunity can sit on the kept row while its signals sit on a merged twin.
-  // Optional so the dashboard keeps working before the soft-merge migration.
-  const companyMerges = await runOptionalQuery('company_merges', paged(signal => supabase!.from('companies').select('id,merged_into_company_id').not('merged_into_company_id', 'is', null).abortSignal(signal)), diagnostics, timeoutMs)
   const survivorOf = resolveCompanyMerges(companyMerges.data ?? [])
   const opportunityCompanies = new Set((allOpportunities.data ?? []).map((o: any) => survivorOf(o.company_id)).filter(Boolean))
   const opportunityCompanyIds = Array.from(new Set([

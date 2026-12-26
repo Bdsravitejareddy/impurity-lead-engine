@@ -114,7 +114,9 @@ const MOTIF_SPOTS: Record<Exclude<BackdropTheme, 'aura'>, { x: number; y: number
   spectrum: [{ x: 50, y: 62, s: '110vmax', depth: 30 }],
 }
 
-export default function AuraBackdrop({ theme = 'aura' }: { theme?: BackdropTheme }) {
+/** `parallax={false}` keeps the shapes in place when the cursor moves (the landing page);
+ * the glow still follows the pointer. */
+export default function AuraBackdrop({ theme = 'aura', parallax = true }: { theme?: BackdropTheme; parallax?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const still = reducedMotion()
   useEffect(() => {
@@ -130,7 +132,7 @@ export default function AuraBackdrop({ theme = 'aura' }: { theme?: BackdropTheme
     }
     const move = (e: PointerEvent) => {
       if (reduce?.matches) return
-      tx = e.clientX / window.innerWidth * 2 - 1; ty = e.clientY / window.innerHeight * 2 - 1
+      if (parallax) { tx = e.clientX / window.innerWidth * 2 - 1; ty = e.clientY / window.innerHeight * 2 - 1 }
       px = e.clientX; py = e.clientY
       el.classList.add('pointer')
       if (!frame) frame = requestAnimationFrame(tick)
@@ -146,7 +148,7 @@ export default function AuraBackdrop({ theme = 'aura' }: { theme?: BackdropTheme
       document.documentElement.removeEventListener('pointerleave', leave)
       reduce?.removeEventListener?.('change', motion)
     }
-  }, [])
+  }, [parallax])
 
   return <div className={`aura-bg theme-${theme}`} ref={ref} aria-hidden="true" data-theme={theme}>
     {BLOBS.map((b, i) => <div key={i} className="aura-layer" style={{ left: `${b.x}%`, top: `${b.y}%`, ['--d' as any]: `${b.depth}px` }}>
