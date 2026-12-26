@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_PEAKS, buildChromatogram, daysSinceSignal, firstNameOf, greeting, hasFdaFiling, tracePath, windowLabel } from '../lib/chromatogram'
+import { MAX_PEAKS, buildChromatogram, daysSinceSignal, firstNameOf, greeting, hasFdaFiling, spread, tracePath, windowLabel } from '../lib/chromatogram'
 
 const buildPeaks = (...args: Parameters<typeof buildChromatogram>) => buildChromatogram(...args).peaks
 
@@ -50,6 +50,19 @@ describe('lead chromatogram', () => {
     expect(path.startsWith('M0 230.0')).toBe(true)
     const ys = path.slice(1).split(' L').map(pt => Number(pt.split(' ')[1]))
     expect(Math.min(...ys)).toBeLessThan(40)
+  })
+
+  it('keeps same-day leads apart and draws separate peaks, not a merged plateau', () => {
+    const same = Array.from({ length: 5 }, (_, i) => lead(`s${i}`, 100, '2026-12-20'))
+    const peaks = buildPeaks(same, 'all', [], NOW)
+    const gaps = peaks.slice(1).map((p, i) => p.x - peaks[i].x)
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0.0219)
+    const ys = tracePath(peaks).slice(1).split(' L').map(pt => Number(pt.split(' ')[1]))
+    const valleys = ys.filter((y, i) => y < 229 && i > 0 && i < ys.length - 1 && y >= ys[i - 1] && y > ys[i + 1])
+    expect(valleys.length).toBe(4)
+    const edge = spread([{ x: 0.99 }, { x: 0.995 }, { x: 1 }] as any).map(p => p.x)
+    expect(edge[2]).toBeLessThanOrEqual(0.97)
+    expect(edge[1]).toBeCloseTo(0.948)
   })
 
   it('greets by time of day and by first name', () => {
