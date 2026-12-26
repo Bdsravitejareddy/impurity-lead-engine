@@ -9,6 +9,7 @@ export type CompanyOpportunityGroup = {
   evidenceBreakdown: string
   latestEvidence: string | null
   topContact: any | null
+  topContactLinked?: boolean
   readiness: 'ready' | 'research'
 }
 
@@ -79,7 +80,11 @@ export function groupCompanyOpportunities(leads: any[]): CompanyOpportunityGroup
     })
     const latest = opportunities.flatMap((lead) => lead.evidence || []).map((item: any) => item.date).filter(Boolean).sort((a: string, b: string) => dateValue(b) - dateValue(a))[0] || null
     const signalKeys = new Set(opportunities.flatMap((lead) => (lead.evidence || []).flatMap((item: any) => (item.signal_types || []).map((signal: string) => `${item.url || item.source_key || item.title || 'source'}:${signal}`))))
-    const contacts = opportunities.flatMap((lead) => lead.contacts || [])
+    // People linked to a molecule first; otherwise the best person on file at the
+    // company (AstraZeneca has ten, none yet tied to Olaparib), marked as such.
+    const byFit = (a: any, b: any) => Number(b.role_fit_score || b.confidence || 0) - Number(a.role_fit_score || a.confidence || 0)
+    const contacts = opportunities.flatMap((lead) => lead.contacts || []).sort(byFit)
+    const companyContacts = opportunities.flatMap((lead) => lead.other_company_contacts || []).sort(byFit)
     return {
       ...group,
       opportunities,
@@ -89,7 +94,8 @@ export function groupCompanyOpportunities(leads: any[]): CompanyOpportunityGroup
       signalCount: signalKeys.size,
       evidenceBreakdown: describeEvidence(opportunities),
       latestEvidence: latest,
-      topContact: contacts.sort((a: any, b: any) => Number(b.role_fit_score || b.confidence || 0) - Number(a.role_fit_score || a.confidence || 0))[0] || null,
+      topContact: contacts[0] || companyContacts[0] || null,
+      topContactLinked: contacts.length > 0,
       readiness: opportunities.some((lead) => (lead.contacts || []).length > 0) ? 'ready' : 'research',
     }
   }).sort((a, b) => (priorityRank[b.priority] || 0) - (priorityRank[a.priority] || 0) || b.maxScore - a.maxScore || dateValue(b.latestEvidence) - dateValue(a.latestEvidence))

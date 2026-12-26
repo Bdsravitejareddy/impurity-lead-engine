@@ -107,6 +107,7 @@ export function fromPublic(companies: BuyerCompany[], q: ResearchQuery, now = Da
       const age = yearsAgo(p.date, now)
       const specific = q.impurity && specifics.some(t => p.paper.toLowerCase().includes(t))
       const why = [`Author of "${short(p.paper, 80)}"${p.date ? ` (${year(p.date)})` : ''}`]
+      if (age > 5 && age < 99) why.push(`The paper is ${Math.floor(age)} years old; they may have moved on from ${co.name}`)
       if (specific) why.push(`Paper mentions ${q.raw}`)
       if (holdsApproval) why.push(`${co.name} holds an FDA approval for ${title(q.parent)}`)
       else if (sellsUS) why.push(`${co.name} sells ${title(q.parent)} in the US`)
