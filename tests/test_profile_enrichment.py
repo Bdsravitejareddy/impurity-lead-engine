@@ -195,3 +195,19 @@ def test_select_contacts_order_and_recheck():
         checks={"recent": [{"accessed_at": "2026-12-20T00:00:00+00:00"}], "old": [{"fetched_at": "2026-10-01T00:00:00+00:00"}]},
         limit=10, recheck_days=30, now=now)
     assert [row["id"] for row in picked] == ["linked", "plain", "old"]
+
+
+def test_short_company_names_need_a_company_like_affiliation():
+    from impurity_leads.profile_enrichment import company_match
+    # One distinctive word is not enough on its own.
+    assert not company_match("Cultural Heritage Agency of the Netherlands", "HERITAGE")
+    assert not company_match("Heritage Science Lab Amsterdam", "HERITAGE")
+    assert company_match("Heritage Pharmaceuticals (United States)", "HERITAGE")
+    assert company_match("Granules India (India)", "GRANULES")
+    assert company_match("Rising Pharma Holdings", "RISING")
+    assert not company_match("Sun Yat-sen University", "Sun Pharmaceutical Industries Limited")
+    assert company_match("Sun Pharmaceutical Industries (India)", "Sun Pharmaceutical Industries Limited")
+    # Universities never count, even with every company word present.
+    assert not company_match("Lupin University of Applied Sciences", "LUPIN")
+    # Each ;-separated affiliation is judged on its own.
+    assert company_match("University of Pune ; Lupin Limited (India)", "LUPIN")
