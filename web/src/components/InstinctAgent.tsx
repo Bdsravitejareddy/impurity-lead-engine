@@ -56,11 +56,17 @@ Every call: POST, JSON body, headers
 10. agent_ledger         {"p_days": 90} -> every person you added or completed and every draft you wrote: status, what changed,
    complete or not. Check it before drafting so nobody gets a second note.
 11. agent_profile_queue  {"p_limit": 25, "p_offset": 0, "p_region"?} -> {to_complete, complete, has_more, contacts: [...]}:
-   EVERY visible person whose profile has gaps, best leads first (international first): contact_id, name, title,
+   EVERY visible person whose profile has gaps: analytical / QC / regulatory people first, then no title yet,
+   then the rest; best leads and international first within that. Use p_limit 100. contact_id, name, title,
    linkedin, needs, company, domain, leads, found_in (where we found them, with affiliation).
 12. agent_profile_skip   {"p": {"contact_id", "outcome": "NOT_FOUND"|"WRONG_PERSON"|"LEFT_COMPANY", "reason"?,
    "evidence_urls" (required for WRONG_PERSON / LEFT_COMPANY)}}  NOT_FOUND skips them for 30 days (free);
    a flag goes to Ravi, and approval hides the person.
+13. agent_data_issues    {"p_limit": 50} -> open data problems the daily check found (wrong website, garbled company
+   name, missing country, duplicate company, person at another firm, bad email).
+14. agent_propose_fix    {"p": {"issue_id"? | "kind", "company_id"?, "contact_id"?, "other_company_id"?, "proposed_value"?,
+   "detail", "evidence_urls": [...]}}  Propose a fix for an open issue, or report a new one instead of telling
+   Ravi in chat. A website you propose is applied automatically when the daily check verifies its homepage.
 8. agent_my_submissions  {"p_days": 14} -> your submissions: kind, name, channel, linkedin_type, body_length,
    status (PENDING/APPROVED/REJECTED), review_note. Check this instead of guessing what was stored.
 

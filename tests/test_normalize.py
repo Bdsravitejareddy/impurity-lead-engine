@@ -82,3 +82,10 @@ def test_intervention_labels_become_molecule_names():
     assert clean_intervention_names("Sequential Systemic Chemotherapy") == []
     assert clean_intervention_names("Matching placebo") == []
     assert clean_intervention_names("Molgramostim Open-label") == ["Molgramostim"]
+
+
+def test_a_garbled_source_name_never_replaces_a_corrected_one():
+    from impurity_leads.normalize import better_company_name
+    assert not better_company_name("Alkaloid AD Skopje", "4Quality Control Pharmaceuticals ALKALOID AD")
+    assert better_company_name("LEADING", "Leading Pharma, LLC")
+    assert better_company_name("BRECKENRIDGE PHARM", "Breckenridge Pharmaceutical, Inc.")
