@@ -51,7 +51,12 @@ Every call: POST, JSON body, headers
    The cap counts submit calls (contacts, drafts, touches) over a rolling 24 hours; reads are free.
 9. agent_submit_profile  {"p": {"contact_id" (from known_contacts), "title"?, "department"?, "linkedin_url"?,
    "email"?, "email_source_url"? (page that publishes it), "full_name"? (same surname: "A. Lux" -> "Alberto Lux"),
-   "evidence_urls": [..at least one..], "reason"?}}  Completes a known person's profile. A person approves it
+   "jtbd"?: [{"statement", "basis", "discovery_question"?, "provenance": "OBSERVED"|"INFERRED"}] (max 5),
+   "problems"?: [{"problem", "context"?, "observed_date"?}] (max 5), "career"?: [{"company_name", "title",
+   "start_date"?, "end_date"?}] (max 8), "education"?: [{"institution", "degree"?, "field"?, "end_date"?}] (max 4),
+   "evidence_urls": [..at least one..], "reason"?}}  Completes a known person's profile. department is their
+   function (Analytical R&D, QC, Regulatory CMC…). The queue's "needs" lists what is missing: title, linkedin,
+   email, full_name, function, jtbd, career. A person approves it
    (they see old -> new); an approved title replaces the old one. One pending update per person; resubmitting merges.
 10. agent_ledger         {"p_days": 90} -> every person you added or completed and every draft you wrote: status, what changed,
    complete or not. Check it before drafting so nobody gets a second note.
@@ -259,13 +264,17 @@ function ProfileChanges({ p }: { p: any }) {
     <div className="agent-links">{(p.evidence_urls || []).slice(0, 4).map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer">{hostOf(u)} <ExternalLink size={12}/></a>)}</div>
   </>
   const rows: [string, string | null | undefined, string | null | undefined][] = [
-    ['Name', cur.name, p.full_name], ['Title', cur.title, p.title], ['Department', cur.department, p.department],
+    ['Name', cur.name, p.full_name], ['Title', cur.title, p.title], ['Function', cur.department, p.department],
     ['LinkedIn', cur.linkedin_url, p.linkedin_url], ['Email', cur.email, p.email],
   ]
   return <>
     <dl className="profile-changes">{rows.filter(([, , next]) => next && next !== '').map(([label, before, next]) => <div key={label}>
-      <dt>{label}</dt><dd><span className={before ? 'old' : 'old empty'}>{before || 'empty'}</span> → <b>{label === 'LinkedIn' ? <a href={next as string} target="_blank" rel="noreferrer">{(next as string).replace(/^https?:\/\/(www\.)?linkedin\.com/, '')}</a> : next}</b>{label === 'Email' && p.email_source_url ? <span className="muted"> (published)</span> : null}</dd>
+      <dt>{label}</dt><dd>{before ? <><span className="old">{before}</span> → </> : <span className="new-tag">new</span>}<b>{label === 'LinkedIn' ? <a href={next as string} target="_blank" rel="noreferrer">{(next as string).replace(/^https?:\/\/(www\.)?linkedin\.com/, '')}</a> : next}</b>{label === 'Email' && p.email_source_url ? <span className="muted"> (published)</span> : null}</dd>
     </div>)}</dl>
+    {(p.jtbd || []).length > 0 && <div className="profile-depth"><dt>Jobs to be done</dt><ul>{p.jtbd.map((j: any, i: number) => <li key={i}>{j.statement}</li>)}</ul></div>}
+    {(p.problems || []).length > 0 && <div className="profile-depth"><dt>Problems</dt><ul>{p.problems.map((j: any, i: number) => <li key={i}>{j.problem}</li>)}</ul></div>}
+    {(p.career || []).length > 0 && <div className="profile-depth"><dt>Career</dt><ul>{p.career.map((j: any, i: number) => <li key={i}>{[j.title, j.company_name, [j.start_date, j.end_date].filter(Boolean).map((d: string) => String(d).slice(0, 4)).join('–')].filter(Boolean).join(' · ')}</li>)}</ul></div>}
+    {(p.education || []).length > 0 && <div className="profile-depth"><dt>Education</dt><ul>{p.education.map((j: any, i: number) => <li key={i}>{[j.degree, j.field, j.institution].filter(Boolean).join(', ')}</li>)}</ul></div>}
     {p.reason && <p>{p.reason}</p>}
     <div className="agent-links">{(p.evidence_urls || []).slice(0, 4).map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer">{hostOf(u)} <ExternalLink size={12}/></a>)}</div>
   </>

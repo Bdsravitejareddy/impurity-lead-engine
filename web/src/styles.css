@@ -675,3 +675,6 @@ a.brief-name:hover{color:var(--violet)}
 .data-issues .old-value{text-decoration:line-through;color:var(--ink-3, #8a8a99)}
 .fix-input{padding:8px 10px;border-radius:10px;border:1px solid var(--glass-edge);font:14px var(--ui)}
 .bulk-bar{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 14px}.bulk-group{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border:1px solid var(--line);border-radius:999px;background:#fff;font:14px var(--ui)}.bulk-group button{padding:6px 12px;font-size:13px}
+.profile-changes .new-tag{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;background:#E7F6EC;color:#1F7A3E;font:600 11px var(--ui);vertical-align:1px}
+.profile-depth{margin:6px 0;font-size:14px}.profile-depth dt{color:var(--ink-3, #6b6b80);font:600 12px var(--ui);text-transform:uppercase;letter-spacing:.04em}.profile-depth ul{margin:4px 0 0;padding-left:18px}
+.sort-group select{padding:7px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font:14px var(--ui)}
