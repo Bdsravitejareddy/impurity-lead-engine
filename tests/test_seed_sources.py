@@ -100,6 +100,12 @@ def test_verify_domain_requires_name_host_and_industry_evidence():
     assert verify_domain(FakeHttp({"https://torrent.com/": (200, "https://ww16.torrent.com/", parked)}), "torrent.com", "Torrent Pharmaceuticals", "ua") is None
     unrelated = "<title>Aveo GmbH - Holiday apartments</title>"
     assert verify_domain(FakeHttp({"https://aveo.de/": (200, "https://aveo.de/", unrelated)}), "aveo.de", "Aveo Pharmaceuticals, Inc.", "ua") is None
+    shop = "<title>Ascend Pharma - Online Apotheke</title><meta name='description' content='pharma shop'><a href='/cart/'>In den Warenkorb</a>"
+    assert verify_domain(FakeHttp({"https://ascendpharma.de/": (200, "https://ascendpharma.de/", shop)}), "ascendpharma.de", "Ascend Laboratories, LLC", "ua") is None
+    wordpress = "<title>The Ritedose Corporation - CDMO</title><div class='add-to-cart'></div><p>Sterile generics</p>"
+    assert verify_domain(FakeHttp({"https://ritedose.com/": (200, "https://ritedose.com/", wordpress)}), "ritedose.com", "The Ritedose Corporation", "ua") == "ritedose.com"
+    resort = "<title>Breckenridge Ski Resort</title><p>Lift tickets, lessons, lodging. Nearest pharmacy: Main St.</p>"
+    assert verify_domain(FakeHttp({"https://breckenridge.com/": (200, "https://breckenridge.com/", resort)}), "breckenridge.com", "BRECKENRIDGE PHARM", "ua") is None
     partial = "<title>Intra Systems - drug delivery</title>"
     assert verify_domain(FakeHttp({"https://intra.com/": (200, "https://intra.com/", partial)}), "intra.com", "Intra-Cellular Therapies, Inc.", "ua") is None
 
@@ -109,7 +115,7 @@ def test_discovery_stores_verified_websites_and_records_every_check():
     companies = [*COMPANIES, {"id": "prasco", "legal_name": "Prasco LLC", "domain": None, "domain_checked_at": "2026-11-01T00:00:00+00:00"}]
     opportunities = [*OPPORTUNITIES, {"company_id": "prasco", "score": 78, "status": "new", "molecules": {"canonical_name": "Estradiol"}}]
     client = FakeClient({"companies": companies, "opportunities": opportunities})
-    http = FakeHttp({"https://sandoz.com/": (200, "https://www.sandoz.com/", "<title>Sandoz</title> generic medicines")})
+    http = FakeHttp({"https://sandoz.com/": (200, "https://www.sandoz.com/", "<title>Sandoz</title> generic medicines for patients")})
     result = discover_missing_domains(None, client=client, http=http, now=now, pause=0, resolves=lambda host: host == "sandoz.com")
     # Prasco was checked four days ago, so it waits for the 30-day recheck.
     assert result["found"] == [{"company": "SANDOZ", "domain": "sandoz.com"}]

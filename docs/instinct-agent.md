@@ -24,6 +24,11 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 | `agent_my_submissions` | `{"p_days": 14}` | Your own submissions with `linkedin_type`, `body_length`, status and review note |
 | `agent_usage` | `{}` | Submissions used / limit / remaining in the rolling 24 hours, pending reviews, approved drafts not sent |
 
+## Send queue and outreach report
+- Approved LinkedIn drafts appear in the dashboard's **Send queue** (Research page) with a suggested time in the recipient's working day, spaced at least 40 minutes apart, at most 10 a day. Ravi sends each one by hand and clicks **I sent it**, then **Replied** / **Meeting** / **Not interested** / **No reply**.
+- Websites the crawler guessed (`domain_source` AUTO_DISCOVERED or LEGACY) are replaced when an approved contact submission gives `company_domain`.
+- The `outreach report` workflow writes `reports/outreach/README.md` and `sends.csv` daily: reply rates by local weekday, time, type, length, market and wording (no person names).
+
 ## Safety
 - Submissions stay `PENDING` until a team member approves them on the Research page;
   approval creates or fills in the contact with its sources and notes.

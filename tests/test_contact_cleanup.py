@@ -53,3 +53,20 @@ def test_paper_authors_tied_to_the_wrong_company_are_hidden():
     assert affiliation_fix("Dr. Reddy's Laboratories Limited", university, "n@drreddys.com", "VERIFIED_PUBLIC") is None
     assert affiliation_fix("Dr. Reddy's Laboratories Limited", university, "n@drreddys.com", "ROLE_ONLY") == hidden  # a guessed email
     assert affiliation_fix(sun, []) is None
+
+
+def test_same_word_different_firm_is_hidden_but_group_sites_stay():
+    from impurity_leads.contact_cleanup import affiliation_fix
+    assert affiliation_fix("Ascend Laboratories, LLC", ["Ascend Advanced Therapies GmbH, Fraunhoferstrasse 9b, Planegg, Germany."]) == {"hidden_reason": "affiliation_not_company"}
+    assert affiliation_fix("SANDOZ", ["Lek Pharmaceuticals d.d., Sandoz Development Center Slovenia, Ljubljana; University of Ljubljana, Faculty of Pharmacy"]) is None
+
+
+def test_group_sites_and_renamed_units_stay():
+    from impurity_leads.contact_cleanup import affiliation_fix
+    assert affiliation_fix("Takeda Pharmaceuticals U.S.A., Inc.", ["Analytical Development, Takeda Development Center Americas, Inc., Cambridge, MA"]) is None
+    assert affiliation_fix("ZYDUS LIFESCIENCES", ["Zydus Cadila Healthcare Limited, Department of Analytical Research, Moraiya, India."]) is None
+
+
+def test_a_place_name_is_not_the_company():
+    from impurity_leads.contact_cleanup import affiliation_fix
+    assert affiliation_fix("Dr. Reddy's Laboratories Limited", ["Apitoria Pharma Research Centre, Survey No: 71, Kandi Mandal, Sanga Reddy, Telangana, India."]) == {"hidden_reason": "affiliation_not_company"}

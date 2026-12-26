@@ -122,19 +122,67 @@ def company_match(affiliation: str | None, company: str) -> bool:
     affiliation must also read like a company (an industry word) or start
     with that word in a short name ("Granules India (India)").
     """
+    return _company_verdict(affiliation, company) == "MATCH"
+
+
+def different_firm(affiliation: str | None, company: str) -> bool:
+    """True when the affiliation names the company's word but is another kind of
+    firm ("Ascend Advanced Therapies GmbH" for "Ascend Laboratories, LLC")."""
+    return _company_verdict(affiliation, company) == "OTHER_FIRM"
+
+
+def _company_verdict(affiliation: str | None, company: str) -> str:
     tokens = company_tokens(company)
-    # Each comma part on its own: one author line often lists a company and a
-    # university ("Dr Reddy's Laboratories Ltd, ..., J. N. T. University").
-    for segment in re.split(r"[;|,]", affiliation or ""):
-        if not affiliation_matches(segment, company):
-            continue
-        words = _words(segment)
-        if set(words) & NON_COMPANY_WORDS:
-            continue
-        if len(tokens) == 1 and not (set(words) & INDUSTRY_WORDS) and not (words and words[0] == tokens[0] and len(words) <= 3):
-            continue
-        return True
-    return False
+    verdict = "NO"
+    # Each ";" block is one institution list; each comma part is judged on its
+    # own so a university in one part does not veto a company in another
+    # ("Dr Reddy's Laboratories Ltd, ..., J. N. T. University"). A short name
+    # may lean on the part next to it ("Lek Pharmaceuticals d.d., Sandoz
+    # Development Center") but not on a far one ("Apitoria Pharma ..., Sanga Reddy").
+    for block in re.split(r"[;|]", affiliation or ""):
+        parts = [part for part in block.split(",") if part.strip()]
+        for index, segment in enumerate(parts):
+            if set(_words(segment)) & NON_COMPANY_WORDS or not affiliation_matches(segment, company):
+                continue
+            # The part itself plus its neighbours, when they are not academic
+            # ("Takeda Development Center Americas, Inc.").
+            neighbours = [parts[i] for i in (index - 1, index + 1)
+                          if 0 <= i < len(parts) and not set(_words(parts[i])) & NON_COMPANY_WORDS]
+            context = " ".join([segment, *neighbours])
+            words = _words(segment)
+            short_name = bool(words) and words[0] == tokens[0] and len(words) <= 3
+            if len(tokens) == 1 and not short_name:
+                if not set(_words(context)) & INDUSTRY_WORDS:
+                    continue
+                # A biotech or advanced-therapy firm sharing the word is another
+                # company ("Ascend Advanced Therapies" vs "Ascend Laboratories").
+                wanted, found = _families(company), _families(context)
+                if wanted and found & _OTHER_KIND and not wanted & found:
+                    verdict = "OTHER_FIRM"
+                    continue
+            return "MATCH"
+    return verdict
+
+
+_FAMILIES = {
+    "pharma": {"pharma", "pharmaceutical", "pharmaceuticals", "pharm", "pharms", "biopharma"},
+    "labs": {"laboratories", "laboratory", "labs", "lab"},
+    "therapeutics": {"therapeutics", "therap", "therapies"},
+    "bio": {"biosciences", "biotech", "biologics", "biopharma", "lifesciences"},
+    "industries": {"industries", "inds"},
+    "healthcare": {"healthcare", "hlthcare"},
+    "generics": {"generics"},
+    "drugs": {"drugs"},
+    "chemicals": {"chemicals", "chemical"},
+}
+
+
+_OTHER_KIND = {"therapeutics", "bio"}
+
+
+def _families(text: str) -> set[str]:
+    words = set(_words(text))
+    return {family for family, members in _FAMILIES.items() if words & members}
 
 
 def molecule_names(name: str, synonyms: list[str] | tuple[str, ...] = ()) -> list[str]:
