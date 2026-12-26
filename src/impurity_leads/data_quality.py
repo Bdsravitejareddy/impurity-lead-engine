@@ -50,7 +50,7 @@ KINDS = ("COMPANY_NAME", "COMPANY_DOMAIN", "COMPANY_COUNTRY", "DUPLICATE_COMPANY
 TRUSTED_DOMAIN_SOURCES = {"AGENT", "MANUAL"}
 # A LEGACY website is cleared only on these failures; a redirect to another
 # host (a renamed company) or a title that does not name it is raised instead.
-HARD_FAILURES = {"parked", "shop", "not_industry"}
+HARD_FAILURES = {"parked", "shop"}
 
 # ---------------------------------------------------------------------------
 # Domains
@@ -498,7 +498,10 @@ def run_data_quality(client, http=None, now: datetime | None = None, out_dir: Pa
             summary["rechecked"] += 1
             source = str(company.get("domain_source") or "LEGACY").upper()
             if check.status == "FAILED":
-                hard = source == "AUTO_DISCOVERED" or check.reason in HARD_FAILURES
+                # Only clear on unmistakable evidence (a parked domain or an online shop).
+                # A weak homepage is often a script-rendered site with little text
+                # (cipla.com, novonordisk.com), so everything else is left for review.
+                hard = check.reason in HARD_FAILURES
                 why = {"parked": "is a parked domain", "shop": "is an online shop", "not_industry": "is not a pharma company's site",
                        "host_mismatch": "redirects to a host without the company's name",
                        "title_mismatch": "does not name the company in its title"}.get(check.reason, check.reason)

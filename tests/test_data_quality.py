@@ -258,12 +258,13 @@ def test_run_fixes_safe_cases_and_raises_the_rest(tmp_path):
     client, http, summary = run(base_tables(), pages, out_dir=tmp_path)
     companies = {row["id"]: row for row in client.tables["companies"]}
 
-    # polimi domain cleared without fetching it; the ski resort cleared after fetching it.
+    # polimi domain cleared without fetching it. A homepage that answers but reads
+    # as off-topic is only flagged: script-rendered pharma sites look like that too.
     assert companies["heritage"]["domain"] is None
     assert "https://mail.polimi.it/" not in http.calls
-    assert companies["breck"]["domain"] is None and companies["breck"]["domain_checked_at"] is None
+    assert companies["breck"]["domain"] == "breckenridge.com"
     domain_fixes = {row["company_id"]: row for row in issues(client, "COMPANY_DOMAIN")}
-    assert domain_fixes["heritage"]["status"] == domain_fixes["breck"]["status"] == "AUTO_FIXED"
+    assert domain_fixes["heritage"]["status"] == "AUTO_FIXED" and domain_fixes["breck"]["status"] == "OPEN"
     assert domain_fixes["breck"]["current_value"] == "breckenridge.com"
     # A 403 is not evidence: the website stays and waits another 30 days.
     assert companies["ascend"]["domain"] == "ascendlabs.com"
@@ -280,10 +281,10 @@ def test_run_fixes_safe_cases_and_raises_the_rest(tmp_path):
     wrong = issues(client, "CONTACT_WRONG_COMPANY")
     assert [(row["contact_id"], row["status"]) for row in wrong] == [("lux", "OPEN")]
     assert not issues(client, "CONTACT_EMAIL")
-    assert summary["auto_fixed"] == {"COMPANY_DOMAIN": 2} and not summary["errors"]
+    assert summary["auto_fixed"] == {"COMPANY_DOMAIN": 1} and not summary["errors"]
 
     report = (tmp_path / "README.md").read_text()
-    assert "| COMPANY_DOMAIN | 0 | 0 | 2 | 0 | 0 |" in report
+    assert "| COMPANY_DOMAIN | 1 | 0 | 1 | 0 | 0 |" in report
     assert "4Quality Control Pharmaceuticals ALKALOID AD" in report
     assert "lux" not in report.lower()  # the repository is public: no person names or emails
 
