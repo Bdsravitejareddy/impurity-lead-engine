@@ -41,18 +41,20 @@ Every call: POST, JSON body, headers
    "direction": OUTBOUND|INBOUND, "outcome": SENT|NO_REPLY|REPLIED|MEETING_BOOKED|NOT_INTERESTED|BOUNCED|WRONG_PERSON,
    "notes"?, "next_step"?, "next_step_due"? (YYYY-MM-DD)}}  Log every send and every reply.
 6. agent_outreach        {"p_days": 30} -> recent touches and follow-ups due, to recommend next steps.
+7. agent_usage           {}  -> {used, limit, remaining, next_slot_frees_at, pending_review, approved_unsent_drafts}.
+   The cap counts submit calls (contacts, drafts, touches) over a rolling 24 hours; reads are free.
 
 Rules: only public professional sources; every contact needs evidence URLs; never send anything that is
 not in agent_approved_drafts; LinkedIn messages are sent by Ravi by hand. Daily cap per key: 200 submissions.`
 }
 
-type KeyRow = { id: string; label: string; created_at: string; last_used_at: string | null; revoked_at: string | null; daily_limit: number }
+type KeyRow = { id: string; label: string; created_at: string; last_used_at: string | null; revoked_at: string | null; daily_limit: number; used?: number }
 
 export function AgentKeys({ readOnly }: { readOnly: boolean }) {
   const [keys, setKeys] = useState<KeyRow[]>([])
   const [fresh, setFresh] = useState('')
   const [msg, setMsg] = useState('')
-  const load = async () => { if (!supabase) return; const { data } = await supabase.from('agent_keys').select('id,label,created_at,last_used_at,revoked_at,daily_limit').order('created_at', { ascending: false }); setKeys((data as KeyRow[]) || []) }
+  const load = async () => { if (!supabase) return; const { data } = await supabase.from('agent_keys').select('id,label,created_at,last_used_at,revoked_at,daily_limit').order('created_at', { ascending: false }); const since = new Date(Date.now() - 864e5).toISOString(); const rows = await Promise.all(((data as KeyRow[]) || []).map(async k => { const { count } = await supabase!.from('agent_activity').select('id', { count: 'exact', head: true }).eq('key_id', k.id).like('action', 'submit%').gte('created_at', since); return { ...k, used: count ?? undefined } })); setKeys(rows) }
   useEffect(() => { load() }, [])
   const create = async () => {
     if (!supabase || readOnly) { setMsg('Only team members can create agent keys.'); return }
@@ -75,7 +77,7 @@ export function AgentKeys({ readOnly }: { readOnly: boolean }) {
       <p className="muted">Give it to Instinct only through its secure save link. Never paste it into Telegram or email.</p></div>}
     {msg && <p className="muted" role="status">{msg}</p>}
     {keys.length > 0 && <div className="agent-keylist">{keys.map(k => <div className="settingrow" key={k.id}>
-      <span>{k.label} · created {new Date(k.created_at).toLocaleDateString()} · {k.last_used_at ? 'last used ' + new Date(k.last_used_at).toLocaleString() : 'never used'}</span>
+      <span>{k.label} · {k.used !== undefined ? `${k.used}/${k.daily_limit} submissions in the last 24h` : `cap ${k.daily_limit}/day`} · {k.last_used_at ? 'last used ' + new Date(k.last_used_at).toLocaleString() : 'never used'}</span>
       {k.revoked_at ? <b className="warn">REVOKED</b> : <button className="textbtn" disabled={readOnly} onClick={() => revoke(k.id)}>Revoke</button>}
     </div>)}</div>}
   </section>
