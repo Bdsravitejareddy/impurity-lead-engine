@@ -95,8 +95,8 @@ def test_aggregation_groups_display_variants_of_one_pair():
 
     first = _typed("impurity_characterization", 38)
     second = _typed("reference_standard", 60)
-    first.company_name, first.molecule_name = "Pfizer", "Tofacitinib"
-    second.company_name, second.molecule_name = "Pfizer Inc", "tofacitinib"
+    first.company_name, first.molecule_name = "Lupin", "Tofacitinib"
+    second.company_name, second.molecule_name = "Lupin Inc", "tofacitinib"
     candidates = aggregate_candidates([first, second])
     assert len(candidates) == 1
     assert candidates[0]["score"] == min(100, 38 + 60 + 15)
@@ -109,3 +109,16 @@ def test_old_context_records_decay_but_impurity_evidence_does_not():
     assert score_signals([recent], now=now) == 22 + 15
     assert score_signals([old], now=now) == round(22 * 0.25)
     assert score_signals([_typed("degradation_product", 35, days_old=3000)], now=now) == 35
+
+
+def test_generic_filers_rank_above_originators_with_the_same_evidence():
+    from impurity_leads.score import buyer_fit, is_originator, score_with_fit
+    evidence = [make_signal(40, 30)]
+    anda = make_signal(20, 30).model_copy(update={"source_record_id": "ANDA212345", "fingerprint": "anda"})
+    assert buyer_fit("Lupin Ltd", [*evidence, anda]) == (10, "generic (ANDA) filer")
+    assert buyer_fit("AstraZeneca Pharmaceuticals", evidence)[0] == -15
+    assert buyer_fit("Example Pharma", evidence) == (0, None)
+    assert score_with_fit("Lupin Ltd", [*evidence, anda]) > score_with_fit("AstraZeneca AB", [*evidence, anda.model_copy(update={"source_record_id": "NDA208558"})])
+    # Generic arms of big groups are buyers, not originators.
+    assert not is_originator("Sandoz Inc") and is_originator("Novartis Pharma AG")
+    assert score_with_fit("AstraZeneca", []) == 0
