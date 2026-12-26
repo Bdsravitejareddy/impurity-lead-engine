@@ -136,3 +136,34 @@ export function step(bodies: Body[], width: number, height: number, pointer: { x
     b.y = Math.max(b.r, Math.min(height - b.r, b.y + b.vy))
   }
 }
+
+/** Small and simple: bubbles are dots around the overview, not the main content. */
+export const dotRadius = (weight: number) => Math.round(7 + 11 * Math.max(0, Math.min(1, weight)))
+
+export type Drifter = { x: number; y: number; vx: number; vy: number; r: number }
+
+/** Free floating: each dot wanders on its own, bounces off the edges, parts for the cursor and its neighbours. */
+export function drift(dots: Drifter[], width: number, height: number, pointer: { x: number; y: number } | null = null, t = 0) {
+  for (const [i, d] of dots.entries()) {
+    d.vx += Math.sin(t / 2100 + i * 1.7) * 0.006
+    d.vy += Math.cos(t / 2500 + i * 2.3) * 0.006
+    if (pointer) {
+      const dx = d.x - pointer.x, dy = d.y - pointer.y, dist = Math.hypot(dx, dy) || 1, reach = d.r + 60
+      if (dist < reach) { const f = (reach - dist) / reach * 0.35; d.vx += dx / dist * f; d.vy += dy / dist * f }
+    }
+  }
+  for (let i = 0; i < dots.length; i++) for (let j = i + 1; j < dots.length; j++) {
+    const a = dots[i], b = dots[j]
+    const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.01, min = a.r + b.r + 4
+    if (dist < min) { const push = (min - dist) / dist * 0.25; a.vx -= dx * push * 0.1; a.vy -= dy * push * 0.1; b.vx += dx * push * 0.1; b.vy += dy * push * 0.1 }
+  }
+  for (const d of dots) {
+    const speed = Math.hypot(d.vx, d.vy), max = 0.9, min = 0.12
+    if (speed > max) { d.vx *= max / speed; d.vy *= max / speed }
+    else if (speed < min) { const a = Math.atan2(d.vy, d.vx) || 0.7; d.vx = Math.cos(a) * min; d.vy = Math.sin(a) * min }
+    d.vx *= 0.985; d.vy *= 0.985
+    d.x += d.vx; d.y += d.vy
+    if (d.x < d.r) { d.x = d.r; d.vx = Math.abs(d.vx) } else if (d.x > width - d.r) { d.x = width - d.r; d.vx = -Math.abs(d.vx) }
+    if (d.y < d.r) { d.y = d.r; d.vy = Math.abs(d.vy) } else if (d.y > height - d.r) { d.y = height - d.r; d.vy = -Math.abs(d.vy) }
+  }
+}

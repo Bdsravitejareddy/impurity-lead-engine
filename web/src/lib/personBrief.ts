@@ -6,6 +6,7 @@ export type PersonBrief = {
   id: string | null
   name: string
   title: string | null
+  profileUrl: string | null
   headline: string | null
   relevant: string[]
   workCount: number
@@ -58,6 +59,7 @@ export function personBrief(contact: any, molecule: string): PersonBrief {
     id: contact?.id ? String(contact.id) : null,
     name: String(contact?.display_name || contact?.name || 'Unnamed contact'),
     title: contact?.title || null,
+    profileUrl: contact?.profile_url || null,
     headline: summary ? shortHeadline(text(summary)) : null,
     relevant,
     workCount: works.length,

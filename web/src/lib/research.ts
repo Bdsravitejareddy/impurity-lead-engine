@@ -15,6 +15,7 @@ export type ResearchPerson = {
   title: string | null
   email: string | null
   contactId: string | null
+  profileUrl?: string | null
   inContacts: boolean
   why: string[]
   paper: { title: string; url: string; date: string | null } | null
@@ -86,7 +87,7 @@ export function fromContacts(contacts: any[], q: ResearchQuery): ResearchPerson[
     const name = String(c.display_name || 'Unnamed contact')
     const company = String(c.company || 'Unknown company')
     out.push({
-      key: `c:${c.id}`, name, company, title: c.title || null, email: c.primary_email || null, contactId: c.id ? String(c.id) : null, inContacts: true, why, paper,
+      key: `c:${c.id}`, name, company, profileUrl: c.profile_url || null, title: c.title || null, email: c.primary_email || null, contactId: c.id ? String(c.id) : null, inContacts: true, why, paper,
       score: 50 + (leads.length ? 25 : 0) + (leads.some((m: any) => m.priority === 'HOT') ? 10 : 0) + (works.length ? 20 : 0) + (c.primary_email ? 10 : 0) + (c.title ? 5 : 0),
       opener: openerFor({ name, company, paper: paper?.title ? paper : null, linkedLead: leads.length > 0 }, q),
     })
