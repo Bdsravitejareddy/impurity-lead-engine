@@ -38,7 +38,8 @@ Every call: POST, JSON body, headers
    "company_domain"?, "company_country"?}}  (domain/country fill the company's blanks on approval)
    -> {submission_id}. Stays PENDING until a person approves it in the dashboard.
 3. agent_submit_draft    {"p": {"contact_id" OR "contact_submission_id", "opportunity_id"?, "channel": "EMAIL"|"LINKEDIN",
-   "subject" (email), "body" (email < 4000 chars, LinkedIn <= 300)}}
+   "linkedin_type": "NOTE"|"MESSAGE" (LinkedIn), "subject" (email), "body" (email < 4000 chars,
+   LinkedIn note <= 300, LinkedIn message <= 1500)}}  Drafts that mention SVAK are refused.
 4. agent_approved_drafts {}  -> drafts approved by the team and not yet sent (send only these).
 5. agent_log_touch       {"p": {"submission_id"? | "contact_id"? | "email"?, "opportunity_id"?, "channel": EMAIL|LINKEDIN|CALL|MEETING,
    "direction": OUTBOUND|INBOUND, "outcome": SENT|NO_REPLY|REPLIED|MEETING_BOOKED|NOT_INTERESTED|BOUNCED|WRONG_PERSON,
@@ -48,7 +49,10 @@ Every call: POST, JSON body, headers
    The cap counts submit calls (contacts, drafts, touches) over a rolling 24 hours; reads are free.
 
 Rules: only public professional sources; every contact needs evidence URLs; never send anything that is
-not in agent_approved_drafts; LinkedIn messages are sent by Ravi by hand. Daily cap per key: 200 submissions.`
+not in agent_approved_drafts; LinkedIn messages are sent by Ravi by hand.
+Voice: never mention SVAK or any supplier. LinkedIn is discovery, not sales: ask how they source impurity
+reference standards, intermediates and other materials (pharmacopeia, catalogue, custom synthesis, in-house)
+and what is hardest (lead time, characterisation data, price). Short, specific to their work, no pitch. Daily cap per key: 200 submissions.`
 }
 
 type KeyRow = { id: string; label: string; created_at: string; last_used_at: string | null; revoked_at: string | null; daily_limit: number; used?: number }
@@ -112,7 +116,7 @@ export function AgentInbox({ readOnly }: { readOnly: boolean }) {
     {msg && <p className="muted" role="status">{msg}</p>}
     <div className="agent-items">{items.map(s => { const p = s.payload || {}; const company = s.companies?.legal_name || s.companies?.normalized_name || ''
       return <article className={`agent-item ${s.kind.toLowerCase()}`} key={s.id}>
-        <span className="agent-kind">{s.kind === 'CONTACT' ? 'New person' : p.channel === 'LINKEDIN' ? 'LinkedIn draft' : 'Email draft'}</span>
+        <span className="agent-kind">{s.kind === 'CONTACT' ? 'New person' : p.channel === 'LINKEDIN' ? (p.linkedin_type === 'MESSAGE' ? 'LinkedIn message' : 'LinkedIn note') : 'Email draft'}</span>
         <strong>{s.person_name}</strong>
         <span className="muted">{[p.title, company].filter(Boolean).join(' · ')}</span>
         {s.kind === 'CONTACT' ? <>

@@ -60,11 +60,12 @@ const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const short = (s: string, n = 90) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s)
 
 export function openerFor(p: { name: string; company: string; paper?: { title: string; date: string | null } | null; linkedLead?: boolean }, q: ResearchQuery): string {
+  // A question, not a pitch, and no company name: the aim is to learn how they source.
   const first = p.name.split(/\s+/)[0]
-  const what = q.impurity ? q.raw : `${title(q.parent)} impurity`
-  if (p.paper) return `Hi ${first}, I read your ${year(p.paper.date)} paper "${short(p.paper.title, 70)}". SVAK makes characterised ${what} reference standards with full CoA data. Would it help your next method validation if I shared what we have?`
-  if (p.linkedLead) return `Hi ${first}, we're following ${p.company}'s work on ${title(q.parent)}. SVAK supplies ${what} reference standards and impurity profiling. Open to a short call on what your team still needs?`
-  return `Hi ${first}, SVAK makes characterised ${what} reference standards. Is ${title(q.parent)} impurity work something your team at ${p.company} is handling now?`
+  const what = q.impurity ? q.raw : `${title(q.parent)} impurity standards`
+  if (p.paper) return `Hi ${first}, I read your ${year(p.paper.date)} paper "${short(p.paper.title, 70)}". I'm learning how teams source ${what}: in-house, pharmacopeia, catalogue or custom synthesis? Would value your view.`
+  if (p.linkedLead) return `Hi ${first}, I'm learning how teams working on ${title(q.parent)} source ${what} and intermediates, and what makes it hard. Would you share how ${p.company} handles it?`
+  return `Hi ${first}, I'm learning how analytical teams source ${what}. Where does your team at ${p.company} usually get them, and what is the hardest part?`
 }
 
 const matches = (text: unknown, q: ResearchQuery) => { const t = String(text || '').toLowerCase(); return Boolean(t) && (t.includes(q.parent) || t.includes(q.raw.toLowerCase())) }

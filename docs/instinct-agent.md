@@ -17,7 +17,7 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 |---|---|---|
 | `agent_jobs` | `{"p_limit": 25, "p_offset": 0}` | `{total, offset, limit, has_more, jobs}`: HOT/HIGH leads, fewest reachable people first, with domain (or a guess from contacts' work emails, flagged), known contacts (id, name key, title) and open research |
 | `agent_submit_contact` | `{"p": {...}}` | A person for a lead: `opportunity_id`, `name`, `title`, `evidence_urls` (required), `email`, `email_source_url`, `linkedin_url`, `reason`, `technical_context`, `company_domain`, `company_country` (fill blanks on approval) |
-| `agent_submit_draft` | `{"p": {...}}` | Email (`subject`, `body` < 4000) or LinkedIn note (≤ 300) for `contact_id` or `contact_submission_id` |
+| `agent_submit_draft` | `{"p": {...}}` | Email (`subject`, `body` < 4000) or LinkedIn `linkedin_type` NOTE (≤ 300) / MESSAGE (≤ 1500) for `contact_id` or `contact_submission_id`. Drafts naming SVAK are refused |
 | `agent_approved_drafts` | `{}` | Drafts the team approved and that are not sent yet |
 | `agent_log_touch` | `{"p": {...}}` | Log a send/reply/meeting (`submission_id`, `contact_id` or `email`); marks an approved draft sent |
 | `agent_outreach` | `{"p_days": 30}` | Recent touches and follow-ups due |
@@ -26,6 +26,7 @@ never through tables. Migration: `supabase/migrations/20261228100000_instinct_ag
 ## Safety
 - Submissions stay `PENDING` until a team member approves them on the Research page;
   approval creates or fills in the contact with its sources and notes.
+- Outreach never names SVAK; LinkedIn messages ask how people source standards and materials, not a pitch.
 - Instinct may only send drafts returned by `agent_approved_drafts`. LinkedIn messages are sent by hand.
 - Each key has a daily cap (200 submit calls in a rolling 24 hours; reads don't count). Settings shows the count per key; every call is logged in `agent_activity`.
 - Never give the agent the service-role key.
