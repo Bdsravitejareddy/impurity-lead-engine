@@ -1,3 +1,4 @@
+import { sourceLink } from '../lib/sourceLink'
 import { supabase } from './supabase'
 import { emptyIntelligence, normalizeContactIntelligence } from './contactIntelligence'
 import { buildCanonicalContacts, groupEvidenceBySource, rankContactsForOpportunity, isOffTarget, readCurrentRoleConfidence, summarizeOpportunityMetrics, summarizeWorkState } from './integrity'
@@ -168,7 +169,7 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
       acc.inferred.push(...(intel.themes || []).map((theme: any) => `Professional theme: ${theme.theme}`).filter(Boolean), ...(intel.jtbd || []).map((job: any) => `Likely JTBD: ${job.statement}`).filter(Boolean))
       return acc
     }, { observed: [], inferred: [], unknown: [] })
-    const groupedEvidence = groupEvidenceBySource(pair.map((s: any) => ({ title: `${s.signal_type} evidence`, url: s.source_url, source: s.source_type, date: s.event_date, technical_context: s.evidence_text, signal_types: [s.signal_type], source_record_id: s.source_record_id })))
+    const groupedEvidence = groupEvidenceBySource(pair.map((s: any) => ({ title: `${s.signal_type} evidence`, url: sourceLink(s.source_url), source: s.source_type, date: s.event_date, technical_context: s.evidence_text, signal_types: [s.signal_type], source_record_id: s.source_record_id })))
     const sections = (moleculeSections.data || []).filter((section: any) => section.molecule_id === o.molecule_id)
     const personBriefs = primaryContacts.slice(0, 4).map((contact: any) => personBrief(contact, molecule.canonical_name || ''))
     const pitch = buildPitchKit(company.legal_name || company.normalized_name || 'This company', molecule.canonical_name || 'this molecule', pair)

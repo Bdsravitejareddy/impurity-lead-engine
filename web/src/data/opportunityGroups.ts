@@ -129,7 +129,9 @@ export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[]
       const matchesRegion = !options.region || (lead.account?.region || 'INTERNATIONAL') === options.region
       return matchesQuery && matchesPriority && matchesReadiness && matchesNew && matchesRegion
     })
-    return opportunities.length ? { ...group, opportunities, moleculeCount: opportunities.length } : null
+    if (!opportunities.length) return null
+    // Score, priority, latest date and contact describe only the leads still shown.
+    return opportunities.length === group.opportunities.length ? group : { ...groupCompanyOpportunities(opportunities)[0], company: group.company, companyId: group.companyId }
   }).filter(Boolean) as CompanyOpportunityGroup[]
 }
 

@@ -101,18 +101,12 @@ export function connectionNote(p: { name: string; molecule?: string | null; pape
   return options.find(note => note && note.length <= 200) || options[options.length - 1]
 }
 
-/** The first message once they accept: open questions about how they source
- *  standards and the materials around them. No pitch and no company name. */
+/** The first message once they accept, 300 characters or fewer: open questions
+ *  about how they source standards. No pitch and no company name. */
+export const LINKEDIN_MAX = 300
 export function discoveryMessage(p: { name: string; molecule?: string | null }): string {
   const first = cleanName(p.name).split(/\s+/)[0] || 'there'
-  const on = p.molecule ? ` on ${p.molecule}` : ''
-  return [
-    `Thanks for connecting, ${first}. I'm trying to understand how teams handle impurity work${on}. Three quick questions, whenever you have a minute:`,
-    '',
-    '1. Where do you usually get impurity reference standards: pharmacopeia (USP/EP), catalogue suppliers, custom synthesis, or made in-house?',
-    '2. And the intermediates, building blocks and other materials that go with them?',
-    '3. What is the most frustrating part: lead times, characterisation data, price, or something else?',
-    '',
-    "No pitch, I'm just learning. Happy to share what I hear from others if it's useful.",
-  ].join('\n')
+  const body = (on: string) => `Thanks for connecting, ${first}. Quick question on impurity work${on}: where do you get reference standards, intermediates, building blocks (USP/EP, catalogue, custom, in-house), and what's hardest: lead time, data or price? No pitch, just learning.`
+  const options = [p.molecule ? body(` on ${p.molecule}`) : '', body('')]
+  return options.find(m => m && m.length <= LINKEDIN_MAX) || body('').slice(0, LINKEDIN_MAX)
 }

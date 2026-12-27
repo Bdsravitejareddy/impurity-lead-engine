@@ -41,7 +41,7 @@ Every call: POST, JSON body, headers
    -> {submission_id}. Stays PENDING until a person approves it in the dashboard.
 3. agent_submit_draft    {"p": {"contact_id" OR "contact_submission_id", "opportunity_id"?, "channel": "EMAIL"|"LINKEDIN",
    "linkedin_type": "NOTE"|"MESSAGE" (LinkedIn), "subject" (email), "body" (email < 4000 chars,
-   LinkedIn note <= 300, LinkedIn message <= 1500)}}  Drafts that mention SVAK are refused.
+   LinkedIn note or message <= 300 characters)}}  Drafts that mention SVAK are refused.
 4. agent_approved_drafts {}  -> drafts approved by the team and not yet sent (send only these).
 5. agent_log_touch       {"p": {"submission_id"? | "contact_id"? | "email"?, "opportunity_id"?, "channel": EMAIL|LINKEDIN|CALL|MEETING,
    "direction": OUTBOUND|INBOUND, "outcome": SENT|NO_REPLY|REPLIED|MEETING_BOOKED|NOT_INTERESTED|BOUNCED|WRONG_PERSON,
