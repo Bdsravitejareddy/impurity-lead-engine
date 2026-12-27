@@ -88,25 +88,28 @@ export function linkedinLink(name: string, company?: string | null, profileUrl?:
   return { url: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}`, kind: 'search' }
 }
 
+/** House format for every outreach message. */
+export const LINKEDIN_MAX = 300
+const wrap = (first: string, middle: string) => `Hi ${first},\nHope you're doing well.\n${middle}\nBest Regards,`
+
 /** A connection note under LinkedIn's 200-character limit for free accounts.
  *  A conversation, not a pitch: it never names SVAK. */
 export function connectionNote(p: { name: string; molecule?: string | null; paper?: string | null; company?: string | null }): string {
   const first = cleanName(p.name).split(/\s+/)[0] || 'there'
   const about = p.molecule ? `impurity standards for ${p.molecule}` : 'impurity standards'
   const options = [
-    p.paper ? `Hi ${first}, I read your work on ${p.paper}. I'm learning how analytical teams source ${about}. Would value your view. Open to connecting?` : '',
-    `Hi ${first}, I'm learning how teams like yours source ${about} and intermediates. Would value your perspective. Open to connecting?`,
-    `Hi ${first}, I'm learning how analytical teams source impurity standards. Would value your view. Open to connecting?`,
+    p.paper ? wrap(first, `I read your work on ${p.paper}. I'm learning how teams source ${about}. Open to connecting?`) : '',
+    wrap(first, `I'm learning how teams like yours source ${about}. Open to connecting?`),
+    wrap(first, `I'm learning how teams source impurity standards. Open to connecting?`),
   ]
   return options.find(note => note && note.length <= 200) || options[options.length - 1]
 }
 
 /** The first message once they accept, 300 characters or fewer: open questions
  *  about how they source standards. No pitch and no company name. */
-export const LINKEDIN_MAX = 300
 export function discoveryMessage(p: { name: string; molecule?: string | null }): string {
   const first = cleanName(p.name).split(/\s+/)[0] || 'there'
-  const body = (on: string) => `Thanks for connecting, ${first}. Quick question on impurity work${on}: where do you get reference standards, intermediates, building blocks (USP/EP, catalogue, custom, in-house), and what's hardest: lead time, data or price? No pitch, just learning.`
+  const body = (on: string) => wrap(first, `Thanks for connecting. Where does your team${on} get impurity standards, intermediates, building blocks (USP/EP, catalogue, custom, in-house), and what's hardest: lead time, data or price?`)
   const options = [p.molecule ? body(` on ${p.molecule}`) : '', body('')]
   return options.find(m => m && m.length <= LINKEDIN_MAX) || body('').slice(0, LINKEDIN_MAX)
 }

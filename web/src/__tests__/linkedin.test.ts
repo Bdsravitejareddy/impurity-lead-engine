@@ -18,11 +18,12 @@ describe('linkedin', () => {
 
   it('writes no-pitch notes and questions that never name SVAK', () => {
     const short = connectionNote({ name: 'Jia Guo', molecule: 'Sitagliptin', paper: 'nitrosamines in sitagliptin', company: 'Roche' })
-    expect(short).toBe("Hi Jia, I read your work on nitrosamines in sitagliptin. I'm learning how analytical teams source impurity standards for Sitagliptin. Would value your view. Open to connecting?")
+    expect(short).toBe("Hi Jia,\nHope you're doing well.\nI read your work on nitrosamines in sitagliptin. I'm learning how teams source impurity standards for Sitagliptin. Open to connecting?\nBest Regards,")
     const long = connectionNote({ name: 'A B', molecule: 'X'.repeat(60), paper: 'Y'.repeat(150), company: 'Z'.repeat(80) })
     expect(long.length).toBeLessThanOrEqual(200)
     const msg = discoveryMessage({ name: 'Dr. Jia Guo', molecule: 'Sitagliptin' })
-    expect(msg).toMatch(/^Thanks for connecting, Jia\./)
+    expect(msg).toMatch(/^Hi Jia,\nHope you're doing well\.\nThanks for connecting\./)
+    expect(msg).toMatch(/Best Regards,$/)
     expect(msg).toMatch(/intermediates, building blocks/)
     for (const text of [short, long, msg]) expect(text).not.toMatch(/svak/i)
   })
