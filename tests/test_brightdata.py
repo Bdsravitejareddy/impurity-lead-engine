@@ -34,7 +34,8 @@ class Query:
 
     def insert(self, row):
         def execute():
-            stored = {**row, "id": f"{self.table}-{len(self.db.tables.setdefault(self.table, [])) + 1}"}
+            stored = {"status": "PENDING", "created_at": NOW.isoformat(), **row,
+                      "id": f"{self.table}-{len(self.db.tables.setdefault(self.table, [])) + 1}"}
             self.db.tables[self.table].append(stored)
             return SimpleNamespace(data=[stored])
         return SimpleNamespace(execute=execute)
@@ -138,3 +139,61 @@ def test_trial_counts_fields_and_agreement_and_stores_raw_profiles(tmp_path):
     # Same data again: no new version.
     api, _ = fake_api([RECORD, gone])
     assert run_brightdata_trial(db, api, limit=20, now=NOW)["stored"] == {"DUPLICATE": 1}
+
+
+def test_buyer_roles():
+    from impurity_leads.brightdata import is_buyer
+    assert is_buyer({"title": "Principal Scientist, Process Chemistry"}) and is_buyer({"title": "Head of QC"})
+    assert not is_buyer({"title": "President and CEO"}) and not is_buyer({"title": "Chief Digital and Technology Officer"})
+    assert not is_buyer({"title": "Director, Business Development"})
+
+
+def test_monthly_flags_moves_proposes_education_and_about_and_skips_repeats(tmp_path):
+    from impurity_leads.brightdata import run_brightdata_monthly
+
+    def person(cid, title, url):
+        return {"id": cid, "company_id": "teva", "display_name": f"P {cid}", "title": title, "department": None,
+                "profile_url": url, "primary_email": None, "hidden_reason": None, "merged_into_contact_id": None}
+
+    moved = {**RECORD, "input": {"url": "https://linkedin.com/in/moved"}, "current_company": {"name": "Pfizer"}}
+    db = DB({
+        "contacts": [person("c1", "Sr. Director, Medicinal and Pharmaceutical Chemistry", RECORD["input"]["url"]),
+                     person("c2", "QC Manager", "https://linkedin.com/in/moved"),
+                     person("c3", "Chief Financial Officer", "https://linkedin.com/in/cfo"),
+                     person("c4", "Analytical Chemist", "https://linkedin.com/in/pending")],
+        "companies": [{"id": "teva", "legal_name": "Teva Pharmaceuticals USA"}],
+        "agent_raw_profiles": [], "contact_education": [],
+        "agent_submissions": [{"id": "s0", "kind": "PROFILE", "status": "PENDING", "contact_id": "c4", "payload": {}, "created_at": NOW.isoformat()}],
+    })
+    api, calls = fake_api([RECORD, moved])
+    summary = run_brightdata_monthly(db, api, out_dir=tmp_path, now=NOW)
+    assert summary["buyers_with_linkedin"] == 3 and summary["fetched"] == 2 and summary["skipped_pending_or_recent"] == 1
+    assert summary["outcomes"] == {"MOVED": 1, "PROPOSED": 1, "NOTHING_NEW": 0}
+    subs = {s["contact_id"]: s for s in db.tables["agent_submissions"] if s["id"] != "s0"}
+    assert subs["c2"]["payload"]["flag"] == "LEFT_COMPANY" and "Pfizer" in subs["c2"]["payload"]["reason"]
+    p1 = subs["c1"]["payload"]
+    assert p1["education"][0]["institution"] == "University of Pennsylvania" and p1["reason"].startswith("About")
+    assert p1["source"] == "BRIGHT_DATA" and subs["c1"]["key_id"] is None and len(db.tables["agent_raw_profiles"]) == 2
+    report = (tmp_path / "monthly.md").read_text()
+    assert "P c1" not in report and "Possible moves flagged (different current company): 1" in report
+    # A second run this month spends nothing and proposes nothing again.
+    api, calls = fake_api([RECORD, moved])
+    again = run_brightdata_monthly(db, api, now=NOW)
+    assert again["fetched"] == 0 and again["reused"] == 0 and calls == []
+
+
+def test_monthly_reuses_this_months_trial_profiles_without_credits():
+    from impurity_leads.brightdata import run_brightdata_monthly
+    db = DB({
+        "contacts": [{"id": "c1", "company_id": "teva", "display_name": "X", "title": "Head of Quality Control", "department": None,
+                      "profile_url": RECORD["input"]["url"], "primary_email": None, "hidden_reason": None, "merged_into_contact_id": None}],
+        "companies": [{"id": "teva", "legal_name": "Teva Pharmaceuticals USA"}],
+        "agent_raw_profiles": [{"contact_id": "c1", "collection_method": "LICENSED_DATA", "is_latest": True,
+                                "collected_at": NOW.isoformat(), "raw_source_data": RECORD}],
+        "contact_education": [{"contact_id": "c1"}], "agent_submissions": [],
+    })
+    api, calls = fake_api([])
+    summary = run_brightdata_monthly(db, api, now=NOW)
+    assert calls == [] and summary["reused"] == 1 and summary["outcomes"]["PROPOSED"] == 1
+    payload = db.tables["agent_submissions"][0]["payload"]
+    assert "education" not in payload and payload["reason"].startswith("About")

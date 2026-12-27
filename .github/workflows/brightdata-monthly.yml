@@ -1,0 +1,48 @@
+name: brightdata monthly
+
+# Monthly (2nd, 05:00 UTC): public LinkedIn profiles from Bright Data for QC,
+# analytical, regulatory, CMC and R&D contacts with a LinkedIn link. Possible
+# moves, education and About text go to the Research page for approval.
+# Uses at most `limit` Bright Data credits (free tier: 5,000 a month).
+on:
+  schedule:
+    - cron: "0 5 2 * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Most profiles to fetch (Bright Data credits, max 500)"
+        default: "200"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: brightdata
+  cancel-in-progress: false
+
+jobs:
+  monthly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install .
+      - run: python scripts/brightdata_monthly.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
+          MONTHLY_LIMIT: ${{ inputs.limit || '200' }}
+      - name: Commit the report
+        run: |
+          git add reports/brightdata
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore: bright data monthly $(date -u +%F)"
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+          git push
