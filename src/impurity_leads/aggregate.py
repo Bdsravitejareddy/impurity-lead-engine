@@ -1,5 +1,5 @@
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 
 from impurity_leads.models import Opportunity, Signal
 from impurity_leads.normalize import normalize_company_name, normalize_molecule_name
@@ -16,12 +16,29 @@ _ROLE_MAP = {
 }
 
 
-def _priority(score: int, signal_types: set[str]) -> str | None:
-    if "direct_impurity_rfq" in signal_types:
-        return "HOT"
+# HOT means "act now": the newest dated evidence must be this recent. Older
+# impurity evidence still scores (it stays relevant) but tops out at HIGH.
+HOT_RECENCY_DAYS = 730
+
+
+def is_recent(signals: list[Signal], now: datetime | None = None) -> bool:
+    # Undated records (a live RFQ or job page) count from when we found them.
+    dates = [s.event_date or s.discovered_at for s in signals if s.event_date or s.discovered_at]
+    if not dates:
+        return False
+    newest = max(dates)
+    now = now or datetime.now(timezone.utc)
+    if newest.tzinfo is None:
+        newest = newest.replace(tzinfo=timezone.utc)
+    return (now - newest).days <= HOT_RECENCY_DAYS
+
+
+def _priority(score: int, signal_types: set[str], recent: bool = True) -> str | None:
     has_impurity_evidence = bool(signal_types & IMPURITY_SIGNAL_TYPES)
+    if "direct_impurity_rfq" in signal_types:
+        return "HOT" if recent else "HIGH"
     if score >= 80 and has_impurity_evidence:
-        return "HOT"
+        return "HOT" if recent else "HIGH"
     if score >= 65 and has_impurity_evidence:
         return "HIGH"
     if score >= 50:
@@ -55,7 +72,7 @@ def aggregate_candidates(signals: list[Signal], now: datetime | None = None) -> 
         score = score_with_fit(company, unique, now=now)
         _, fit_reason = buyer_fit(company, unique)
         signal_types = {s.signal_type for s in unique}
-        priority = _priority(score, signal_types)
+        priority = _priority(score, signal_types, recent=is_recent(unique, now))
 
         needs = sorted({s.metadata_json.get("need_type", s.signal_type) for s in unique})
         roles: list[str] = []
