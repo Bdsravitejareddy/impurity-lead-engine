@@ -139,3 +139,6 @@ def test_hot_needs_evidence_from_the_last_two_years():
     assert old["priority"] == "HIGH" and old["score"] >= 80
     fresh = aggregate_candidates([recall(2009, "a"), recall(2026, "c")], now=now)[0]
     assert fresh["priority"] == "HOT"
+    undated_filing = Signal(company_name="Teva", molecule_name="Oxaliplatin", source_type="regulatory", signal_type="regulatory_application",
+                            source_url="https://fda/anda", evidence_text="ANDA activity", discovered_at=now, base_weight=20, confidence=1.0, fingerprint="d")
+    assert aggregate_candidates([recall(2009, "a"), recall(2011, "b"), undated_filing], now=now)[0]["priority"] == "HIGH"
