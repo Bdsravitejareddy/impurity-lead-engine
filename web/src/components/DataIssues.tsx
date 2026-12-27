@@ -44,28 +44,31 @@ export function DataIssues({ readOnly }: { readOnly: boolean }) {
   const review = async (r: Issue, approve: boolean) => {
     if (!supabase || readOnly) return
     setBusy(r.id)
-    const { error } = await supabase.rpc('review_data_issue', { p_id: r.id, p_approve: approve, p_proposed_value: typed[r.id] || null })
-    setBusy(''); setMsg(error ? error.message : approve ? `Fixed: ${LABEL[r.kind]} for ${nameOf(r.company) || r.contact?.display_name}.` : 'Dismissed; it will not be raised again.')
+    const { data, error } = await supabase.rpc('review_data_issue', { p_id: r.id, p_approve: approve, p_proposed_value: typed[r.id] || null })
+    const over = Number((data as any)?.overruled || 0)
+    setBusy(''); setMsg(error ? error.message : approve ? `Fixed: ${LABEL[r.kind]} for ${nameOf(r.company) || r.contact?.display_name}.${over ? ` ${over} older suggestion${over > 1 ? 's' : ''} overruled.` : ''}` : 'Dismissed; it will not be raised again.')
     load()
   }
   // Approve every proposed fix, or dismiss every open and proposed issue, in one go.
   const reviewAll = async (approve: boolean) => {
     if (!supabase || readOnly) return
-    const { data, error } = await supabase.from('data_issues').select('id,kind,proposed_value,other_company_id').in('status', approve ? ['PROPOSED'] : ['PROPOSED', 'OPEN']).limit(1000)
+    const { data, error } = await supabase.from('data_issues').select('id,kind,proposed_value,other_company_id,created_at').in('status', approve ? ['PROPOSED'] : ['PROPOSED', 'OPEN']).limit(1000)
     if (error) { setMsg(error.message); return }
     // Bulk approval never hides a person: one with no new company is left for a one-by-one decision.
-    const ids = ((data as { id: string; kind: string; proposed_value: string | null; other_company_id: string | null }[]) || [])
+    // Newest first: approving a later fix overrules older ones for the same thing, which are then skipped.
+    const ids = ((data as { id: string; kind: string; proposed_value: string | null; other_company_id: string | null; created_at: string }[]) || [])
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .filter(r => !approve || r.kind !== 'CONTACT_WRONG_COMPANY' || r.proposed_value || r.other_company_id).map(r => r.id)
     if (!ids.length) { setMsg('Nothing to do.'); return }
     if (!window.confirm(approve ? `Apply all ${ids.length} proposed fixes?` : `Dismiss all ${ids.length} issues? Dismissed issues are not raised again.`)) return
-    let done = 0, failed = 0
+    let done = 0, failed = 0, overruled = 0
     setBusy('*')
     for (const id of ids) {
       const { error: e } = await supabase.rpc('review_data_issue', { p_id: id, p_approve: approve, p_proposed_value: null })
-      if (e) failed++; else done++
-      setMsg(`${approve ? 'Applying' : 'Dismissing'}: ${done + failed} of ${ids.length}…`)
+      if (e && /already resolved/.test(e.message)) overruled++; else if (e) failed++; else done++
+      setMsg(`${approve ? 'Applying' : 'Dismissing'}: ${done + failed + overruled} of ${ids.length}…`)
     }
-    setBusy(''); setMsg(`${approve ? 'Applied' : 'Dismissed'} ${done}${failed ? `; ${failed} failed` : ''}.`)
+    setBusy(''); setMsg(`${approve ? 'Applied' : 'Dismissed'} ${done}${overruled ? `; ${overruled} older ones overruled` : ''}${failed ? `; ${failed} failed` : ''}.`)
     load()
   }
   if (!rows || (rows.length === 0 && fixedThisWeek === 0)) return null
