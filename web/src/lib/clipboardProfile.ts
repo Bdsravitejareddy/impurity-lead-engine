@@ -15,8 +15,8 @@ const words = (name: string) => clean(name).toLowerCase().replace(/^(dr|mr|ms|mr
 /** Is this clipboard text a copied LinkedIn profile page for this person? */
 export function looksLikeProfileFor(text: string, name: string): 'MATCH' | 'OTHER_PERSON' | 'NOT_PROFILE' {
   const t = String(text || '')
-  if (t.length < 200 || !/\n(Experience|Education)\s*\n/i.test(t)) return 'NOT_PROFILE'
-  const top = t.slice(0, 1500).toLowerCase()
+  if (t.length < 200 || !/(^|\n)\s*(Experience|Education)\s*(\r?\n|$)/i.test(t)) return 'NOT_PROFILE'
+  const top = t.slice(0, 6000).toLowerCase()
   const parts = words(name)
   if (!parts.length) return 'OTHER_PERSON'
   const first = parts[0], last = parts[parts.length - 1]
