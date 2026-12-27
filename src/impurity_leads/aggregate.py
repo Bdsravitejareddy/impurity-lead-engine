@@ -22,8 +22,12 @@ HOT_RECENCY_DAYS = 730
 
 
 def is_recent(signals: list[Signal], now: datetime | None = None) -> bool:
-    # Undated records (a live RFQ or job page) count from when we found them.
-    dates = [s.event_date or s.discovered_at for s in signals if s.event_date or s.discovered_at]
+    # Undated impurity evidence (a live RFQ, job or site page) counts from when we
+    # found it. Undated filing records ("FDA application activity") say nothing
+    # about when the work happened, so they never make a lead recent.
+    dates = [s.event_date or (s.discovered_at if s.signal_type in IMPURITY_SIGNAL_TYPES or s.signal_type == "direct_impurity_rfq" else None)
+             for s in signals]
+    dates = [d for d in dates if d]
     if not dates:
         return False
     newest = max(dates)
