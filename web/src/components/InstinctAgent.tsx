@@ -148,28 +148,31 @@ export function AgentInbox({ readOnly }: { readOnly: boolean }) {
   const review = async (s: Submission, approve: boolean) => {
     if (!supabase || readOnly) return
     setBusy(s.id)
-    const { error } = await supabase.rpc('review_agent_submission', { p_id: s.id, p_approve: approve, p_note: null })
-    setBusy(''); setMsg(error ? error.message : approve ? `Approved ${s.person_name || ''}.` : 'Rejected.')
+    const { data, error } = await supabase.rpc('review_agent_submission', { p_id: s.id, p_approve: approve, p_note: null })
+    const over = Number((data as any)?.overruled || 0)
+    setBusy(''); setMsg(error ? error.message : approve ? `Approved ${s.person_name || ''}.${over ? ` ${over} older suggestion${over > 1 ? 's' : ''} overruled.` : ''}` : 'Rejected.')
     load()
   }
   // Approve or reject a whole group at once. Reads every pending item of the
   // group from the database (not just the cards on screen) and reviews them one by one.
   const reviewAll = async (group: InboxGroup, approve: boolean) => {
     if (!supabase || readOnly) return
-    const { data, error } = await supabase.from('agent_submissions').select('id,kind,payload,contact_id').eq('status', 'PENDING').limit(1000)
+    const { data, error } = await supabase.from('agent_submissions').select('id,kind,payload,contact_id,created_at').eq('status', 'PENDING').limit(1000)
     if (error) { setMsg(error.message); return }
+    // Newest first: approving a later suggestion overrules older ones for the same person, which are then skipped.
     const rows = ((data as any[]) || []).filter(r => groupOf(r) === group.key && (!approve || r.kind !== 'DRAFT' || r.contact_id))
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     if (!rows.length) { setMsg(approve && group.key === 'DRAFT' ? 'Approve the people first; their drafts follow.' : 'Nothing to do.'); return }
     const what = `${rows.length} ${rows.length === 1 ? group.one : group.many}`
-    if (!window.confirm(`${approve ? 'Approve' : 'Reject'} all ${what}?${approve && group.key === 'FLAG' ? ' Approving hides these people.' : ''}`)) return
-    let done = 0, failed = 0
+    if (!window.confirm(`${approve ? 'Approve' : 'Reject'} all ${what}?${approve && group.key === 'FLAG' ? ' Approving moves people to their new company when one is given, otherwise hides them.' : ''}`)) return
+    let done = 0, failed = 0, overruled = 0
     setBusy('*')
     for (const r of rows) {
       const { error: e } = await supabase.rpc('review_agent_submission', { p_id: r.id, p_approve: approve, p_note: approve ? null : 'bulk reject' })
-      if (e) failed++; else done++
-      setMsg(`${approve ? 'Approving' : 'Rejecting'} ${what}: ${done + failed} of ${rows.length}…`)
+      if (e && /already reviewed/.test(e.message)) overruled++; else if (e) failed++; else done++
+      setMsg(`${approve ? 'Approving' : 'Rejecting'} ${what}: ${done + failed + overruled} of ${rows.length}…`)
     }
-    setBusy(''); setMsg(`${approve ? 'Approved' : 'Rejected'} ${done} ${done === 1 ? group.one : group.many}${failed ? `; ${failed} failed` : ''}.`)
+    setBusy(''); setMsg(`${approve ? 'Approved' : 'Rejected'} ${done} ${done === 1 ? group.one : group.many}${overruled ? `; ${overruled} older ones overruled` : ''}${failed ? `; ${failed} failed` : ''}.`)
     load()
   }
   if (!items || items.length === 0) return null
