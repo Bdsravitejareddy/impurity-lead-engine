@@ -51,9 +51,11 @@ export function DataIssues({ readOnly }: { readOnly: boolean }) {
   // Approve every proposed fix, or dismiss every open and proposed issue, in one go.
   const reviewAll = async (approve: boolean) => {
     if (!supabase || readOnly) return
-    const { data, error } = await supabase.from('data_issues').select('id').in('status', approve ? ['PROPOSED'] : ['PROPOSED', 'OPEN']).limit(1000)
+    const { data, error } = await supabase.from('data_issues').select('id,kind,proposed_value,other_company_id').in('status', approve ? ['PROPOSED'] : ['PROPOSED', 'OPEN']).limit(1000)
     if (error) { setMsg(error.message); return }
-    const ids = ((data as { id: string }[]) || []).map(r => r.id)
+    // Bulk approval never hides a person: one with no new company is left for a one-by-one decision.
+    const ids = ((data as { id: string; kind: string; proposed_value: string | null; other_company_id: string | null }[]) || [])
+      .filter(r => !approve || r.kind !== 'CONTACT_WRONG_COMPANY' || r.proposed_value || r.other_company_id).map(r => r.id)
     if (!ids.length) { setMsg('Nothing to do.'); return }
     if (!window.confirm(approve ? `Apply all ${ids.length} proposed fixes?` : `Dismiss all ${ids.length} issues? Dismissed issues are not raised again.`)) return
     let done = 0, failed = 0
@@ -81,17 +83,21 @@ export function DataIssues({ readOnly }: { readOnly: boolean }) {
     <div className="agent-items">{shown.map(r => {
       const subject = r.kind.startsWith('CONTACT') ? `${r.contact?.display_name || 'Contact'} · ${nameOf(r.company)}` : nameOf(r.company)
       const needsValue = r.status === 'OPEN' && TYPED.has(r.kind) && !r.proposed_value
+      const moveTo = r.kind === 'CONTACT_WRONG_COMPANY' ? (typed[r.id] || '').trim() || nameOf(r.other) || r.proposed_value || '' : ''
       return <article className="agent-item" key={r.id}>
         <span className="agent-kind">{LABEL[r.kind] || r.kind}{r.status === 'PROPOSED' ? ` · proposed by ${r.source === 'INSTINCT' ? 'Instinct' : 'the daily check'}` : ' · found by the daily check'}</span>
         <strong>{subject}</strong>
         {r.kind === 'DUPLICATE_COMPANY' ? <p>Merge into <b>{nameOf(r.other)}</b></p>
-          : r.kind === 'CONTACT_WRONG_COMPANY' ? <p>Hide this person: they are not at {nameOf(r.company)}.</p>
+          : r.kind === 'CONTACT_WRONG_COMPANY' ? (moveTo
+            ? <p>No longer at {nameOf(r.company)}. Move them to <b>{moveTo}</b> (added as a company if new).</p>
+            : <p>Not at {nameOf(r.company)}. Type their new company to move them; leave it empty to hide them.</p>)
           : <p><span className="old-value">{r.current_value || 'empty'}</span> → <b>{r.proposed_value === '' ? 'clear it' : r.proposed_value || '?'}</b></p>}
         {r.detail && <p className="muted">{r.detail}</p>}
         {(r.evidence_urls || []).length > 0 && <div className="agent-links">{(r.evidence_urls || []).slice(0, 4).map(u => <a key={u} href={u} target="_blank" rel="noreferrer">{hostOf(u)} <ExternalLink size={12}/></a>)}</div>}
+        {r.kind === 'CONTACT_WRONG_COMPANY' && !r.other && <input className="fix-input" placeholder={r.proposed_value ? `New company: ${r.proposed_value}` : 'New company (empty = hide)'} value={typed[r.id] || ''} onChange={e => setTyped({ ...typed, [r.id]: e.target.value })} disabled={readOnly}/>}
         {needsValue && <input className="fix-input" placeholder={`Correct ${LABEL[r.kind].toLowerCase()}`} value={typed[r.id] || ''} onChange={e => setTyped({ ...typed, [r.id]: e.target.value })} disabled={readOnly}/>}
         <div className="agent-actions">
-          <button className="primary" disabled={readOnly || busy === r.id || busy === '*' || (needsValue && !typed[r.id])} onClick={() => review(r, true)}><CheckCircle2 size={15}/> {r.kind === 'DUPLICATE_COMPANY' ? 'Merge' : r.kind === 'CONTACT_WRONG_COMPANY' ? 'Hide' : 'Fix'}</button>
+          <button className="primary" disabled={readOnly || busy === r.id || busy === '*' || (needsValue && !typed[r.id])} onClick={() => review(r, true)}><CheckCircle2 size={15}/> {r.kind === 'DUPLICATE_COMPANY' ? 'Merge' : r.kind === 'CONTACT_WRONG_COMPANY' ? (moveTo ? 'Move' : 'Hide') : 'Fix'}</button>
           <button className="refresh" disabled={readOnly || busy === r.id || busy === '*'} onClick={() => review(r, false)}><XCircle size={15}/> Dismiss</button>
         </div>
       </article>
