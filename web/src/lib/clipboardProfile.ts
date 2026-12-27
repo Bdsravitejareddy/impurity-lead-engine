@@ -5,18 +5,27 @@ import { extractProfessionalProfile, type ProfileEducation, type ProfileExtracti
 const NAV = new Set(['skip to main content', 'home', 'my network', 'jobs', 'messaging', 'notifications', 'me', 'for business',
   'try premium for free', 'contact info', 'message', 'more', 'follow', 'connect', 'open to', 'add profile section', 'enhance profile', 'resources'])
 const TAIL = /^(people also viewed|people you may know|you might like|more profiles for you|explore premium profiles|interests|recommendations|causes|languages)$/i
+// LinkedIn's sidebar blocks (other people), skipped until the next profile section.
+const SIDEBAR = /^(people similar to .*|people also viewed|people you may know|more profiles for you|connect with more people|following|interests)$/i
+// LinkedIn's footer and messaging overlay: everything after is not the profile (and may hold your own name).
+const FOOTER = /^(linkedin corporation ©.*|accessibility|talent solutions|community guidelines|you are on the messaging overlay.*|compose message)$/i
+// Signs that a text is a copied LinkedIn page rather than a paragraph.
+const PAGE = /(^|\n)\s*(\d+ notifications|contact info|\d[\d,]*\+? connections|connections|view [^\n]{1,60}[’']s profile|[^\n]{1,60} reposted this|linkedin corporation ©[^\n]*)\s*(\n|$)/i
 const SECTIONS = /^(about|activity|featured|experience|education|licenses & certifications|skills|publications|patents|projects|honors & awards|volunteering|courses|top skills)$/i
 const DROPPED = /^(activity|featured)$/i   // posts, comments and reposts are not the person's work
 const EMPLOYMENT = /\s·\s(full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent)$/i
-const NOISE = /^(full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent|\d[\d,]* (followers|connections)|\d+\+ connections|show all.*|see all.*|…see more|see more|he\/him|she\/her|they\/them|· \d(st|nd|rd))$/i
+const NOISE = /^(view profile|·|· \d(?:st|nd|rd|th)\+?|•? ?\d(?:st|nd|rd|th)\+?|.+ logo|.+ and \d+ other mutual connections?|\d+ mutual connections?|full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent|\d[\d,]* (followers|connections)|\d+\+ connections|show all.*|see all.*|…see more|see more|he\/him|she\/her|they\/them|· \d(st|nd|rd))$/i
 
 const clean = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
 const words = (name: string) => clean(name).toLowerCase().replace(/^(dr|mr|ms|mrs|prof)\.?\s+/, '').split(' ').filter(w => w.length > 1)
 
 /** Is this clipboard text a copied LinkedIn profile page for this person? */
-export function looksLikeProfileFor(text: string, name: string): 'MATCH' | 'OTHER_PERSON' | 'NOT_PROFILE' {
+export function isLinkedInPage(text: string): boolean { return PAGE.test(String(text || '')) }
+
+export function looksLikeProfileFor(text: string, name: string): 'MATCH' | 'OTHER_PERSON' | 'NOT_PROFILE' | 'NO_SECTIONS' {
   const t = String(text || '')
-  if (t.length < 200 || !/(^|\n)\s*(Experience|Education)\s*(\r?\n|$)/i.test(t)) return 'NOT_PROFILE'
+  if (t.length < 200) return 'NOT_PROFILE'
+  if (!/(^|\n)\s*(Experience|Education)\s*(\r?\n|$)/i.test(t)) return isLinkedInPage(t) ? 'NO_SECTIONS' : 'NOT_PROFILE'
   const top = t.slice(0, 6000).toLowerCase()
   const parts = words(name)
   if (!parts.length) return 'OTHER_PERSON'
@@ -60,8 +69,10 @@ export function cleanLinkedInCopy(text: string, name = ''): string {
   let dropping = false
   for (const line of lines) {
     if (kept.length && kept[kept.length - 1] === line) continue      // LinkedIn repeats each line for screen readers
+    if (FOOTER.test(line)) break
     if (TAIL.test(line) && kept.some(l => /^experience$/i.test(l))) break
     if (SECTIONS.test(line)) dropping = DROPPED.test(line)
+    else if (SIDEBAR.test(line)) dropping = true
     if (dropping) continue
     if (NAV.has(line.toLowerCase()) || NOISE.test(line)) continue
     kept.push(line)
@@ -89,7 +100,13 @@ export function profileFromClipboard(text: string, name: string): ProfileExtract
   if (end < 0) end = lines.length
   const roles = start < 0 ? [] : lines.slice(start + 1, end).join('\n').split(/\n\s*\n/).map(b => b.split('\n').filter(Boolean)).filter(b => b.length >= 3)
   const education = educationEntries(lines)
-  const cleanBase = { ...base, works: (base.works || []).filter(w => w.work_type !== 'PROFESSIONAL_ACTIVITY'), ...(education.length ? { education } : {}) }
+  // About only from LinkedIn's About section (the general parser may take the header lines instead).
+  const at = lines.findIndex(l => /^about$/i.test(l))
+  let atEnd = at < 0 ? -1 : lines.findIndex((l, j) => j > at && SECTIONS.test(l))
+  if (at >= 0 && atEnd < 0) atEnd = lines.length
+  const about = at < 0 ? '' : lines.slice(at + 1, atEnd).filter(l => !/^(…see more|see more)$/i.test(l)).join('\n\n')
+  const cleanBase = { ...base, about, claims: base.claims.filter(c => about || !/^Professional summary:/i.test(c)),
+    works: (base.works || []).filter(w => w.work_type !== 'PROFESSIONAL_ACTIVITY'), ...(education.length ? { education } : {}) }
   if (!roles.length) return cleanBase
   const iso = isoDate
   const split = (d: string) => { const [a, b = ''] = d.split(/\s*[-–]\s*/); return { start_date: iso(a), end_date: /present/i.test(b) ? '' : iso(b) } }
@@ -98,7 +115,7 @@ export function profileFromClipboard(text: string, name: string): ProfileExtract
   const headline = start > 1 && lines[1] && !SECTIONS.test(lines[1]) ? lines[1] : base.headline
   const claims = [
     `Current title: ${current.title}`, `Current company: ${current.company_name}`,
-    ...base.claims.filter(c => !/^Current (title|company):/i.test(c)),
+    ...cleanBase.claims.filter(c => !/^Current (title|company):/i.test(c)),
   ]
   return { ...cleanBase, claims, headline, currentTitle: current.title, currentCompany: current.company_name, positions }
 }
@@ -130,11 +147,13 @@ function educationEntries(lines: string[]): ProfileEducation[] {
 }
 
 /** What a pasted piece of a profile is: a whole page, some sections, or just the About text. */
-export function pastedPart(text: string, name: string): 'PROFILE' | 'SECTIONS' | 'ABOUT' | 'OTHER_PERSON' | 'NOT_PROFILE' {
+export function pastedPart(text: string, name: string): 'PROFILE' | 'SECTIONS' | 'ABOUT' | 'OTHER_PERSON' | 'NOT_PROFILE' | 'NO_SECTIONS' {
   const verdict = looksLikeProfileFor(text, name)
   if (verdict === 'MATCH') return 'PROFILE'
-  const fullPage = /(^|\n)\s*(contact info|\d+\+? connections|my network|messaging)\s*(\n|$)/i.test(text)
+  if (verdict === 'NO_SECTIONS') return 'NO_SECTIONS'
+  const fullPage = isLinkedInPage(text)
   if (verdict === 'OTHER_PERSON') return fullPage ? 'OTHER_PERSON' : 'SECTIONS'
+  if (fullPage) return 'NOT_PROFILE'   // a page is never taken as About text
   const prose = clean(text)
   if (prose.length >= 80 && prose.split(' ').length >= 15) return 'ABOUT'
   return 'NOT_PROFILE'
