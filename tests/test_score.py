@@ -122,3 +122,20 @@ def test_generic_filers_rank_above_originators_with_the_same_evidence():
     # Generic arms of big groups are buyers, not originators.
     assert not is_originator("Sandoz Inc") and is_originator("Novartis Pharma AG")
     assert score_with_fit("AstraZeneca", []) == 0
+
+
+def test_hot_needs_evidence_from_the_last_two_years():
+    from datetime import datetime, timezone
+    from impurity_leads.aggregate import aggregate_candidates, _priority
+    from impurity_leads.models import Signal
+    now = datetime(2026, 12, 27, tzinfo=timezone.utc)
+
+    def recall(year, fp):
+        return Signal(company_name="Teva", molecule_name="Oxaliplatin", source_type="recall", signal_type="impurity_recall",
+                      source_url=f"https://fda/{fp}", evidence_text="Recall: failed impurity specifications", event_date=datetime(year, 1, 1, tzinfo=timezone.utc),
+                      discovered_at=now, base_weight=60, confidence=1.0, fingerprint=fp)
+    assert _priority(95, {"impurity_recall"}, recent=False) == "HIGH"
+    old = aggregate_candidates([recall(2009, "a"), recall(2011, "b")], now=now)[0]
+    assert old["priority"] == "HIGH" and old["score"] >= 80
+    fresh = aggregate_candidates([recall(2009, "a"), recall(2026, "c")], now=now)[0]
+    assert fresh["priority"] == "HOT"

@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { emptyIntelligence, normalizeContactIntelligence } from './contactIntelligence'
-import { buildCanonicalContacts, groupEvidenceBySource, rankContactsForOpportunity, readCurrentRoleConfidence, summarizeOpportunityMetrics, summarizeWorkState } from './integrity'
+import { buildCanonicalContacts, groupEvidenceBySource, rankContactsForOpportunity, isOffTarget, readCurrentRoleConfidence, summarizeOpportunityMetrics, summarizeWorkState } from './integrity'
 import { DEFAULT_QUERY_TIMEOUT_MS, loadWithTimeout } from './loadGuard'
 import { isInactiveComparator } from '../lib/leadQuality'
 import { summarizeByContact } from './outreachStore'
@@ -152,13 +152,15 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
   })
   const signalByPair = new Map<string, any[]>()
   ;(signals.data ?? []).forEach((s: any) => { const key = `${survivorOf(s.company_id)}:${s.molecule_id}`; const list = signalByPair.get(key) ?? []; list.push(s); signalByPair.set(key, list) })
-  const leads = (opportunities.data ?? []).filter((o: any) => !isInactiveComparator(o.molecules?.canonical_name)).map((row: any) => ({ ...row, company_id: survivorOf(row.company_id), companies: companyById.get(survivorOf(row.company_id)) ?? row.companies })).map((o: any) => {
+  const opportunityRows = dedupeOpportunities((opportunities.data ?? []).filter((o: any) => !isInactiveComparator(o.molecules?.canonical_name)).map((row: any) => ({ ...row, company_id: survivorOf(row.company_id), companies: companyById.get(survivorOf(row.company_id)) ?? row.companies })))
+  const leads = opportunityRows.map((o: any) => {
     const company = o.companies ?? {}; const molecule = o.molecules ?? {}; const pair = signalByPair.get(`${o.company_id}:${o.molecule_id}`) ?? []
-    const links = [...(linksByOpportunity.get(o.id) ?? [])].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
+    const links = (o.merged_ids as string[]).flatMap(id => linksByOpportunity.get(id) ?? []).sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
     const linkedIds = new Set(links.map((link: any) => link.contact_id))
     const companyContacts = [...(contactByCompany.get(o.company_id) ?? [])]
-    const primaryContacts = rankContactsForOpportunity(companyContacts.filter((contact: any) => linkedIds.has(contact.id)))
-    const otherCompanyContacts = rankContactsForOpportunity(companyContacts.filter((contact: any) => !linkedIds.has(contact.id)))
+    // Linked people in roles we don't sell to (CEO, finance, sales…) move to "Other people at company".
+    const primaryContacts = rankContactsForOpportunity(companyContacts.filter((contact: any) => linkedIds.has(contact.id) && !isOffTarget(contact)))
+    const otherCompanyContacts = rankContactsForOpportunity(companyContacts.filter((contact: any) => !linkedIds.has(contact.id) || isOffTarget(contact)))
     const intelligence = primaryContacts.reduce((acc: any, contact: any) => {
       const intel = contact.intelligence || {}
       ;(['observed', 'inferred', 'unknown'] as const).forEach(key => { acc[key].push(...(intel.claims || []).filter((claim: any) => key === 'observed' ? claim.provenance === 'OBSERVED' : key === 'inferred' ? claim.provenance === 'INFERRED' : claim.provenance === 'UNKNOWN').map((claim: any) => claim.claim_text || claim.statement || claim.basis).filter(Boolean)) })
@@ -174,7 +176,7 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
   })
   const metricsByRun = new Map((runMetrics.data ?? []).map((row: any) => [row.id, row.metrics_json]))
   const latestRun = runs.data?.[0] ? { ...runs.data[0], metrics_json: metricsByRun.get(runs.data[0].id) ?? null } : undefined
-  const productOpportunities = (allOpportunities.data ?? []).filter((opportunity: any) => !isInactiveComparator(opportunity.molecules?.canonical_name)).map((opportunity: any) => ({ ...opportunity, company_id: survivorOf(opportunity.company_id) }))
+  const productOpportunities = dedupeOpportunities((allOpportunities.data ?? []).filter((opportunity: any) => !isInactiveComparator(opportunity.molecules?.canonical_name)).map((opportunity: any) => ({ ...opportunity, company_id: survivorOf(opportunity.company_id) })))
   const canonicalOpportunityDetails = productOpportunities.map((opportunity: any) => ({ ...opportunity, molecule_name: opportunity.molecules?.canonical_name }))
   const canonicalSources = [
     ...(sources.data ?? []),
@@ -190,6 +192,21 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
   const moleculeClaims = Object.fromEntries((researchClaims.data || []).reduce((map: Map<string, any[]>, claim: any) => { const moleculeId = moleculeEntityIds.get(claim.entity_id); if (!moleculeId) return map; const rows = map.get(moleculeId) || []; rows.push(claim); map.set(moleculeId, rows); return map }, new Map<string, any[]>()))
   const opportunityMetrics = summarizeOpportunityMetrics(productOpportunities)
   return { leads, canonicalContacts, moleculeIntelligence, moleculeClaims, researchClaims: researchClaims.data || [], candidates: [], pipeline: { crawler: latestRun || null, contactResearch: researchRuns.data?.[0] || null, targetedResearch: latestTargeted || null, workExport, workIngestion }, loadDiagnostics, metrics: { opportunities_total: opportunityMetrics.total, qualified_ge_50: opportunityMetrics.qualified, hot: opportunityMetrics.hot, high: opportunityMetrics.high, review: opportunityMetrics.review, crawler: latestRun, companies_count: (companies.data ?? []).filter((company: any) => survivorOf(company.id) === company.id).length, molecules_count: (moleculeTotal as any).count ?? 0, signals_count: (signalTotal as any).count ?? 0, canonical_contacts: canonicalContacts.length, opportunity_contact_links: opportunityContacts.data?.length ?? 0 } }
+}
+
+// After company merges one company can hold the same molecule twice (Zydus and
+// "ZYDUS" both had mirabegron). Keep one lead per company and molecule: the
+// highest score, carrying every merged row's id so their contact links survive.
+export function dedupeOpportunities<T extends { id: string; company_id: string; molecule_id: string; score?: number | null }>(rows: T[]): (T & { merged_ids: string[] })[] {
+  const byPair = new Map<string, T & { merged_ids: string[] }>()
+  for (const row of rows) {
+    const key = `${row.company_id}:${row.molecule_id}`
+    const seen = byPair.get(key)
+    if (!seen) { byPair.set(key, { ...row, merged_ids: [row.id] }); continue }
+    const ids = [...seen.merged_ids, row.id]
+    byPair.set(key, Number(row.score || 0) > Number(seen.score || 0) ? { ...row, merged_ids: ids } : { ...seen, merged_ids: ids })
+  }
+  return Array.from(byPair.values())
 }
 
 // Maps a company id to the survivor of its soft merge (following chains), or

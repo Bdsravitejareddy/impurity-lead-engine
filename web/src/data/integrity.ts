@@ -135,8 +135,17 @@ export function isQualifiedContact(contact: any) {
   return Number(contact.quality) >= 70 && toPercent(contact.identity_confidence ?? contact.contact_confidence) >= 70 && toPercent(contact.technical_relevance) >= 55
 }
 
+// People we don't sell impurity standards to. Chief scientific / quality / technical
+// officers are buyers; chief executive, finance, legal, HR, sales and the like are not.
+const OFF_TARGET = /chief executive|\bceo\b|\bcfo\b|\bcoo\b|financ|accounting|treasur|legal|counsel|attorney|human resources|\bhr\b|people officer|talent|recruit|marketing|\bsales\b|commercial|business development|investor|communications|public affairs|\bdigital\b|information technology|\bit director|\bcio\b|chairman|board member|president(?!.*(r&d|research|quality|technical|scien|regulat))/i
+export function isOffTarget(contact: any) {
+  return OFF_TARGET.test([contact?.title, contact?.function, contact?.department].filter(Boolean).join(' '))
+}
+
 export function rankContactsForOpportunity(contacts: any[]) {
   return [...contacts].sort((a, b) => {
+    const target = Number(isOffTarget(a)) - Number(isOffTarget(b))
+    if (target) return target
     const qualified = Number(isQualifiedContact(b)) - Number(isQualifiedContact(a))
     if (qualified) return qualified
     const score = Number(b.quality ?? -1) - Number(a.quality ?? -1)

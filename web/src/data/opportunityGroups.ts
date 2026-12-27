@@ -1,3 +1,4 @@
+import { isOffTarget } from './integrity'
 export type CompanyOpportunityGroup = {
   companyId: string
   company: any
@@ -83,8 +84,9 @@ export function groupCompanyOpportunities(leads: any[]): CompanyOpportunityGroup
     // People linked to a molecule first; otherwise the best person on file at the
     // company (AstraZeneca has ten, none yet tied to Olaparib), marked as such.
     const byFit = (a: any, b: any) => Number(b.role_fit_score || b.confidence || 0) - Number(a.role_fit_score || a.confidence || 0)
-    const contacts = opportunities.flatMap((lead) => lead.contacts || []).sort(byFit)
-    const companyContacts = opportunities.flatMap((lead) => lead.other_company_contacts || []).sort(byFit)
+    // Off-target roles (CEO, finance, sales, HR…) are never the person shown for a company.
+    const contacts = opportunities.flatMap((lead) => lead.contacts || []).filter((c: any) => !isOffTarget(c)).sort(byFit)
+    const companyContacts = opportunities.flatMap((lead) => lead.other_company_contacts || []).filter((c: any) => !isOffTarget(c)).sort(byFit)
     return {
       ...group,
       opportunities,
