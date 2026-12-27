@@ -66,7 +66,8 @@ Every call: POST, JSON body, headers
    linkedin, needs, company, domain, leads, found_in (where we found them, with affiliation).
 12. agent_profile_skip   {"p": {"contact_id", "outcome": "NOT_FOUND"|"WRONG_PERSON"|"LEFT_COMPANY", "reason"?,
    "evidence_urls" (required for WRONG_PERSON / LEFT_COMPANY)}}  NOT_FOUND skips them for 30 days (free);
-   a flag goes to Ravi, and approval hides the person.
+   a flag goes to Ravi. Approval hides the person, or with LEFT_COMPANY + "new_company" (and
+   optional "new_company_domain", "new_title") moves them to that company instead.
 13. agent_data_issues    {"p_limit": 50} -> open data problems the daily check found (wrong website, garbled company
    name, missing country, duplicate company, person at another firm, bad email).
 14. agent_propose_fix    {"p": {"issue_id"? | "kind", "company_id"?, "contact_id"?, "other_company_id"?, "proposed_value"?,
@@ -259,7 +260,9 @@ const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\.
 function ProfileChanges({ p }: { p: any }) {
   const cur = p.current || {}
   if (p.flag) return <>
-    <p className="profile-flag">{p.flag === 'WRONG_PERSON' ? 'Wrong person for this company' : 'Has left the company'}: approving hides {cur.name || 'them'}.</p>
+    <p className="profile-flag">{p.flag === 'WRONG_PERSON' ? `Wrong person for this company: approving hides ${cur.name || 'them'}.`
+      : p.new_company ? `Moved to ${p.new_company}: approving moves ${cur.name || 'them'} there (added as a company if new).`
+      : `Has left the company: approving hides ${cur.name || 'them'}.`}</p>
     {p.reason && <p>{p.reason}</p>}
     <div className="agent-links">{(p.evidence_urls || []).slice(0, 4).map((u: string) => <a key={u} href={u} target="_blank" rel="noreferrer">{hostOf(u)} <ExternalLink size={12}/></a>)}</div>
   </>

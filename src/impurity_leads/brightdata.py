@@ -337,7 +337,8 @@ def propose(client, contact: dict, company_name: str | None, record: dict, has_e
         reason = (f"Public LinkedIn profile (via Bright Data) lists current company: {data['current_company']}. "
                   f"We have: {company_name}.")
         client.table("agent_submissions").insert({**base, "payload": {
-            "flag": "LEFT_COMPANY", "reason": reason, "evidence_urls": [url], "current": _current(contact), "source": SOURCE}}).execute()
+            "flag": "LEFT_COMPANY", "new_company": data["current_company"], "reason": reason, "evidence_urls": [url],
+            "current": _current(contact), "source": SOURCE}}).execute()
         return "MOVED"
     education = [] if has_education else [
         {"institution": e["institution"], "degree": e.get("degree"), "field": e.get("field"), "end_date": e.get("end")}

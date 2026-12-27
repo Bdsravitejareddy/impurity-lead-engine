@@ -170,7 +170,7 @@ def test_monthly_flags_moves_proposes_education_and_about_and_skips_repeats(tmp_
     assert summary["buyers_with_linkedin"] == 3 and summary["fetched"] == 2 and summary["skipped_pending_or_recent"] == 1
     assert summary["outcomes"] == {"MOVED": 1, "PROPOSED": 1, "NOTHING_NEW": 0}
     subs = {s["contact_id"]: s for s in db.tables["agent_submissions"] if s["id"] != "s0"}
-    assert subs["c2"]["payload"]["flag"] == "LEFT_COMPANY" and "Pfizer" in subs["c2"]["payload"]["reason"]
+    assert subs["c2"]["payload"]["flag"] == "LEFT_COMPANY" and subs["c2"]["payload"]["new_company"] == "Pfizer" and "Pfizer" in subs["c2"]["payload"]["reason"]
     p1 = subs["c1"]["payload"]
     assert p1["education"][0]["institution"] == "University of Pennsylvania" and p1["reason"].startswith("About")
     assert p1["source"] == "BRIGHT_DATA" and subs["c1"]["key_id"] is None and len(db.tables["agent_raw_profiles"]) == 2
