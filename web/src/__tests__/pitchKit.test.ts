@@ -11,7 +11,8 @@ describe('pitch kit', () => {
         evidence_text: 'FDA recall D-0166-2027: Ciprofloxacin Tablets. Reason: CGMP Deviations: N-nitroso-ciprofloxacin results above the FDA recommended interim control limit.' },
     ], now)
     expect(kit.lead_signal).toBe('impurity_recall')
-    expect(kit.personalization_hook).toBe("The October 2026 FDA recall of Hikma's Ciprofloxacin cited: N-nitroso-ciprofloxacin results above the FDA recommended interim control limit.")
+    expect(kit.personalization_hook).toBe("Hikma's Ciprofloxacin was recalled in October 2026 for N-nitroso-ciprofloxacin above the FDA recommended interim control limit.")
+    expect(kit.discovery_question).toBe('Is N-nitroso-ciprofloxacin already in hand as a characterised standard, with a confirmatory method for releasing new batches?')
     expect(kit.why_now).toContain('34 days ago')
     expect(kit.value_hypothesis).toMatch(/root cause/)
   })
@@ -44,5 +45,18 @@ describe('pitch kit', () => {
     expect(kit.lead_signal).toBe('company_announcement')
     expect(kit.personalization_hook).toBe('Example Pharma announced "Example Pharma receives USFDA final approval for Ciprofloxacin Tablets" (October 2026).')
     expect(kit.why_now).toContain('39 days ago')
+  })
+
+  it('writes capitalised FDA names as prose and names the failing impurity', () => {
+    const recall = (reason: string) => [{ signal_type: 'impurity_recall', event_date: '2026-11-15', source_type: 'recall',
+      evidence_text: `FDA recall D-0202-2027: Prazosin Hydrochloride Capsules, USP, 2 mg. Reason: ${reason}` }]
+    const kit = buildPitchKit('GRANULES', 'PRAZOSIN HYDROCHLORIDE', recall('CGMP Deviations; presence of Nitrosamine Drug Substance Related Impurity (NDSRI), N-nitroso-prazosin Impurity C, above the FDA acceptable intake limit.'), now)
+    expect(kit.personalization_hook).toBe("Granules' prazosin hydrochloride was recalled in November 2026 for N-nitroso-prazosin Impurity C above the FDA acceptable intake limit.")
+    expect(kit.value_hypothesis).toMatch(/^N-nitroso-prazosin Impurity C as a characterised reference standard/)
+    expect(buildPitchKit('ZYDUS LIFESCIENCES', 'MIRABEGRON', recall('CGMP: Due to Out of Specification (OOS) result for N-Nitroso Mirabegron impurity.'), now).personalization_hook)
+      .toBe("Zydus Lifesciences' mirabegron was recalled in November 2026 for N-nitroso-mirabegron out of specification.")
+    const generic = buildPitchKit('ZYDUS LIFESCIENCES', 'NELARABINE', recall('Failed Impurities/Degradation Specifications.'), now)
+    expect(generic.personalization_hook).toBe("Zydus Lifesciences' nelarabine was recalled in November 2026 for failed impurity/degradation specifications.")
+    expect(generic.discovery_question).toMatch(/still open from that investigation/)
   })
 })

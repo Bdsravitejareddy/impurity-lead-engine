@@ -119,13 +119,38 @@ const parseDate = (value?: string | null) => {
 const monthYear = (date: Date) => date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const daysBetween = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / 86_400_000))
 
-function recallReason(text?: string | null) {
-  const match = /Reason:\s*(.+)$/i.exec(text || '')
+// FDA records are often in capitals ("ZYDUS LIFESCIENCES", "PRAZOSIN HYDROCHLORIDE"): write them as prose.
+const SMALL = new Set(['and', 'of', 'the', 'for', 'de'])
+export function companyName(value: string) {
+  if (value !== value.toUpperCase()) return value
+  return value.toLowerCase().split(/(\s+|-)/).map((w, i) => (i && SMALL.has(w)) || !/[a-z]/.test(w) ? w
+    : /^(usa|us|uk|llc|plc|ag|sa|gmbh|inc)$/.test(w) ? (w.length <= 3 && w !== 'inc' ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))
+    : w[0].toUpperCase() + w.slice(1)).join('')
+}
+export const moleculeName = (value: string) => value === value.toUpperCase() ? value.toLowerCase() : value
+const possessive = (name: string) => /s$/i.test(name) ? `${name}'` : `${name}'s`
+const wordCut = (text: string, max: number) => text.length <= max ? text : text.slice(0, text.lastIndexOf(' ', max)).replace(/[,;:]$/, '') + '…'
+
+/** What the recall was for, in a few words, and the impurity it names (if any). */
+export function recallFinding(text?: string | null): { problem: string; impurity: string | null } | null {
+  const match = /Reason:\s*(.+)$/is.exec(text || '')
   if (!match) return null
-  return match[1].replace(/^CGMP Deviations:\s*/i, '').replace(/\.$/, '').slice(0, 140)
+  const reason = match[1].replace(/^CGMP Deviations?:?\s*;?\s*/i, '').replace(/\s+/g, ' ').replace(/\.$/, '').trim()
+  const nitroso = /\bN-?\s?nitroso[-\s][A-Za-z0-9-]+(?:\s+impurity\s+[A-Z0-9]{1,3}\b)?/i.exec(reason)
+  const impurity = nitroso ? nitroso[0].replace(/^N-?\s?nitroso[-\s]/i, 'N-nitroso-').replace(/^(N-nitroso-)([A-Za-z0-9-]+)/, (_m, a, b) => a + b.toLowerCase()).replace(/ impurity /i, ' Impurity ') : null
+  const limit = /above (?:the )?(?:FDA )?(?:acceptable intake|recommended interim (?:control )?limit|(?:acceptable )?limit)[a-z ]*/i.exec(reason)?.[0]
+  if (impurity) {
+    const oos = /out of specification|\bOOS\b/i.test(reason)
+    return { impurity, problem: `${impurity} ${limit ? limit.replace(/ in$/, '').trim() : oos ? 'out of specification' : 'found in the product'}` }
+  }
+  if (/fail\w*\s+impurit/i.test(reason)) return { impurity: null, problem: 'failed impurity/degradation specifications' }
+  if (/out of specification|\bOOS\b/i.test(reason)) return { impurity: null, problem: 'an out-of-specification impurity result' }
+  return { impurity: null, problem: wordCut(reason[0].toLowerCase() + reason.slice(1), 110) }
 }
 
-export function buildPitchKit(company: string, molecule: string, signals: PitchSignal[], now: Date = new Date()): PitchKit {
+export function buildPitchKit(rawCompany: string, rawMolecule: string, signals: PitchSignal[], now: Date = new Date()): PitchKit {
+  const company = companyName(rawCompany)
+  const molecule = moleculeName(rawMolecule)
   const known = signals.filter(signal => BY_TYPE.has(String(signal.signal_type)))
   if (!known.length) {
     return {
@@ -146,14 +171,23 @@ export function buildPitchKit(company: string, molecule: string, signals: PitchS
   const anchorDate = parseDate(anchor.event_date)
   const source = SOURCE_NAME[String(anchor.source_type)] || 'public record'
   const when = anchorDate ? ` (${source}, ${monthYear(anchorDate)})` : ` (${source})`
-  let hook = `${company}'s ${molecule} shows ${playbook.label}${when}.`
+  let question = playbook.question
+  let value = playbook.value
+  let hook = `${possessive(company)} ${molecule} shows ${playbook.label}${when}.`
   if (strongestType === 'company_announcement') {
     const headline = (anchor.evidence_text || '').split(/\.\s/)[0].trim().slice(0, 160)
     if (headline) hook = `${company} announced "${headline}"${anchorDate ? ` (${monthYear(anchorDate)})` : ''}.`
   }
   if (strongestType === 'impurity_recall') {
-    const reason = recallReason(anchor.evidence_text)
-    hook = `The ${anchorDate ? monthYear(anchorDate) + ' ' : ''}FDA recall of ${company}'s ${molecule}${reason ? ` cited: ${reason}` : ' cited an impurity result'}.`
+    const finding = recallFinding(anchor.evidence_text)
+    const when = anchorDate ? ` in ${monthYear(anchorDate)}` : ''
+    hook = finding
+      ? `${possessive(company)} ${molecule} was recalled${when} for ${finding.problem}.`
+      : `${possessive(company)} ${molecule} was recalled${when} over an impurity result.`
+    if (finding?.impurity) {
+      question = `Is ${finding.impurity} already in hand as a characterised standard, with a confirmatory method for releasing new batches?`
+      value = `${finding.impurity} as a characterised reference standard with full certificate, plus a validated trace-level method, for root cause, batch release and the corrective-action file.`
+    }
   }
 
   const newest = known.map(signal => parseDate(signal.event_date)).filter((date): date is Date => Boolean(date)).sort((a, b) => b.getTime() - a.getTime())[0]
@@ -167,8 +201,8 @@ export function buildPitchKit(company: string, molecule: string, signals: PitchS
   return {
     lead_signal: strongestType,
     personalization_hook: hook,
-    discovery_question: playbook.question,
-    value_hypothesis: playbook.value,
+    discovery_question: question,
+    value_hypothesis: value,
     likely_service_requirement: playbook.service,
     why_now: whyNow,
   }
