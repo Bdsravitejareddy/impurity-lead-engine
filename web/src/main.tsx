@@ -262,28 +262,36 @@ function Contact360({contact,company,leads,onBack}:{contact:Contact;company:stri
  useEffect(()=>{const flash=sessionStorage.getItem('clip-flash');if(flash){sessionStorage.removeItem('clip-flash');setMessage(flash)}},[])
  useEffect(()=>{
   if(!clipOn||!supabase||!contact.id)return
-  let busy=false, team:boolean|null=null
-  const check=async()=>{
-   if(busy||document.visibilityState!=='visible'||!navigator.clipboard?.readText)return
-   // Guests can't save, so their clipboard is never read.
-   if(team===null){const {data:session}=await supabase!.auth.getSession(); team=!!session.session&&!isReadOnly(session.session)&&!!(await supabase!.rpc('is_team_member')).data}
-   if(!team)return
-   let text=''; try{text=await navigator.clipboard.readText()}catch{return}
+  let busy=false, team:boolean|null=null, warned=false
+  const isTeam=async()=>{if(team===null){const {data:session}=await supabase!.auth.getSession(); team=!!session.session&&!isReadOnly(session.session)&&!!(await supabase!.rpc('is_team_member')).data} return team}
+  // explicit: the user pasted (⌘V), so always say what happened.
+  const handle=async(text:string,explicit:boolean)=>{
+   if(busy||!text)return
+   if(!(await isTeam())){if(explicit)setMessage('Sign in as a team member to save profiles.');return}
    const key='clip-seen:'+contact.id, h=hashText(text)
-   if(!text||sessionStorage.getItem(key)===h)return
+   if(!explicit&&sessionStorage.getItem(key)===h)return
    const verdict=looksLikeProfileFor(text,contact.name||'')
-   if(verdict==='NOT_PROFILE')return
+   if(verdict==='NOT_PROFILE'){if(explicit)setMessage("That doesn't look like a LinkedIn profile page (no Experience or Education section). On their profile press ⌘A, then ⌘C.");return}
    sessionStorage.setItem(key,h)
-   if(verdict==='OTHER_PERSON'){setMessage(`Your clipboard has a LinkedIn profile for someone else, so it wasn't saved to ${contact.name}.`);return}
-   busy=true
+   if(verdict==='OTHER_PERSON'){setMessage(`That LinkedIn profile doesn't mention ${contact.name}, so it wasn't saved.`);return}
+   busy=true; setMessage(`Saving ${contact.name}'s LinkedIn profile…`)
    try{
     const profile=profileFromClipboard(text,contact.name||'')
-    sessionStorage.setItem('clip-flash',`Saved ${contact.name}'s LinkedIn profile from your clipboard: ${profile.positions.length} roles, ${profile.education.length} education${profile.about?', about':''}.`)
+    sessionStorage.setItem('clip-flash',`Saved ${contact.name}'s LinkedIn profile: ${profile.positions.length} roles, ${profile.education.length} education${profile.about?', about':''}.`)
     await saveProfileImport({name:contact.name,raw:cleanLinkedInCopy(text,contact.name||''),url:contact.profile_url||'',kind:'PROFESSIONAL_PROFILE',profile,research:false})
    }catch(e){sessionStorage.removeItem('clip-flash');setMessage(e instanceof Error?e.message:'Could not save the copied profile.')}finally{busy=false}
   }
-  check(); window.addEventListener('focus',check); document.addEventListener('visibilitychange',check)
-  return()=>{window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)}
+  // Coming back to the tab: read the clipboard if the browser allows it.
+  const onReturn=async()=>{
+   if(document.visibilityState!=='visible'||!document.hasFocus())return
+   if(!navigator.clipboard?.readText){if(!warned&&await isTeam()){warned=true;setMessage('Your browser cannot read the clipboard automatically. Press ⌘V on this page to save the copied profile.')}return}
+   try{await handle(await navigator.clipboard.readText(),false)}
+   catch{if(!warned&&await isTeam()){warned=true;setMessage('Your browser blocked reading the clipboard. Press ⌘V on this page to save the copied profile, or allow clipboard access for this site.')}}
+  }
+  // ⌘V anywhere on the page (not inside a text box) always works.
+  const onPaste=(e:ClipboardEvent)=>{const t=e.target as HTMLElement|null; if(t&&(t.closest('input,textarea,[contenteditable="true"]')))return; const text=e.clipboardData?.getData('text/plain')||''; if(text){e.preventDefault(); handle(text,true)}}
+  onReturn(); window.addEventListener('focus',onReturn); document.addEventListener('visibilitychange',onReturn); document.addEventListener('paste',onPaste)
+  return()=>{window.removeEventListener('focus',onReturn);document.removeEventListener('visibilitychange',onReturn);document.removeEventListener('paste',onPaste)}
  },[clipOn,contact.id])
  const addSource=async()=>{if(!supabase||!contact.id){setMessage('Adding sources requires live Supabase');return} setSourceDialog(true);};
  const submitSource=async()=>{if(!sourceUrl.trim()&&!sourceText.trim()){setMessage('Add a URL or paste source text');return} let raw=sourceText.trim(); if(sourceUrl.trim()&&!raw){try { const response=await fetch(sourceUrl.trim(),{mode:'cors'}); if(response.ok) raw=await response.text(); } catch { raw=''; }} await ingestProfile(sourceUrl.trim(),raw,sourceKind==='LinkedIn profile'?'PROFESSIONAL_PROFILE':sourceKind==='Other professional source'?'OTHER_PUBLIC':sourceKind.toUpperCase().replace(/\s+\/\s+|\s+/g,'_')); };
@@ -294,7 +302,7 @@ function Contact360({contact,company,leads,onBack}:{contact:Contact;company:stri
  const list=(items:any[],empty:string,render:(x:any)=>React.ReactNode)=><>{items.length?items.map(render):<Empty title={empty} text="Add public or manual intelligence when it becomes available."/>}</>;
  return <div className="content detail contact360"><button className="back" onClick={onBack}>← Back to contacts</button><div className="detailhead"><div><div className="eyebrow">{company} · CONTACT 360</div><h2>{contact.name||'Unnamed contact'}</h2><p className="molecule">{contact.title||'Role unavailable'} · {contact.function||'Function unknown'}</p><p className="profile-line big">{summarizeProfile(contact,company)}</p></div></div>
  <div className="contact360-actions"><button className="primary" onClick={refreshResearch}><RefreshCw size={15}/> Refresh research</button><button className="refresh" onClick={editProfile}>Edit profile</button><button className="refresh" onClick={()=>setProfileImporter(true)}>Import professional profile</button><LinkedInActions name={contact.name||''} email={contact.email} company={company} profileUrl={contact.profile_url} molecule={(contact.related_molecules||contact.molecule_history||[])[0]?.molecule_name||null}/><button className="refresh" onClick={saveLinkedIn}>Save LinkedIn link</button>{message&&<span className="muted" role="status">{message}</span>}</div>
- <p className="muted clip-hint">{clipOn?<>Clipboard capture is on (signed-in team only): open their LinkedIn, press ⌘A then ⌘C, and come back to this tab. It saves their roles, education and about. <button className="textbtn" onClick={()=>{localStorage.setItem('clipboard-capture','off');setClipOn(false)}}>Turn off</button></>:<button className="textbtn" onClick={()=>{localStorage.removeItem('clipboard-capture');setClipOn(true)}}>Turn on clipboard capture</button>}</p>
+ <p className="muted clip-hint">{clipOn?<>Clipboard capture (signed-in team): on their LinkedIn press ⌘A then ⌘C, come back here and press ⌘V. It saves their roles, education and about. <button className="textbtn" onClick={()=>{localStorage.setItem('clipboard-capture','off');setClipOn(false)}}>Turn off</button></>:<button className="textbtn" onClick={()=>{localStorage.removeItem('clipboard-capture');setClipOn(true)}}>Turn on clipboard capture</button>}</p>
  <div className="contact-metrics"><div><strong>{contact.role_fit_score||'—'}</strong><span>ROLE FIT</span></div><div title="Share of profile dimensions with data; this is not a confidence score."><strong>{intelligenceDegraded?'—':completeness.score+'%'}</strong><span>RESEARCH COVERAGE</span></div><div><strong>{roleConfidence==null?'—':formatRoleConfidence(roleConfidence)}</strong><span>CURRENT-ROLE CONFIDENCE</span></div><div><strong>{contactability?contactability+'%':'—'}</strong><span>CONTACTABILITY</span></div><div><strong>{intelligenceDegraded?'EVIDENCE CHECK PENDING':completeness.state}</strong><span>RESEARCH STATE</span></div></div>
  <OutreachJourney contactId={contact.id} leads={related.map(l=>({company:l.account.company,molecule:l.opportunity.molecule}))}/>
  <div className="tabs" role="tablist">{tabs.map(t=><button key={t} role="tab" aria-selected={tab===t} className={tab===t?'tab active':'tab'} onClick={()=>setTab(t)}>{t}</button>)}</div>
