@@ -282,13 +282,20 @@ function Contact360({contact,company,leads,onBack}:{contact:Contact;company:stri
   let busy=false, team:boolean|null=null, warned=false
   const isTeam=async()=>{if(team===null){const {data:session}=await supabase!.auth.getSession(); team=!!session.session&&!isReadOnly(session.session)&&!!(await supabase!.rpc('is_team_member')).data} return team}
   // explicit: the user pasted (⌘V), so always say what happened.
+  let inFlight=''
   const handle=async(text:string,explicit:boolean)=>{
    if(busy||!text)return
-   if(!(await isTeam())){if(explicit)setMessage('Sign in as a team member to save profiles.');return}
+   // Focus and visibility events fire together; the same text is only ever handled once at a time.
    const key='clip-seen:'+contact.id, h=hashText(text)
-   if(!explicit&&sessionStorage.getItem(key)===h)return
+   if(inFlight===h||(!explicit&&sessionStorage.getItem(key)===h))return
+   inFlight=h
+   try{await handleOnce(text,explicit,key,h)}finally{inFlight=''}
+  }
+  const handleOnce=async(text:string,explicit:boolean,key:string,h:string)=>{
+   if(!(await isTeam())){if(explicit)setMessage('Sign in as a team member to save profiles.');return}
    // Coming back to the tab only takes a whole profile page; a paste (⌘V) may also be one section or the About text.
    const part=explicit?pastedPart(text,contact.name||''):(looksLikeProfileFor(text,contact.name||'')==='MATCH'?'PROFILE':looksLikeProfileFor(text,contact.name||''))
+   if(part==='NO_SECTIONS'){sessionStorage.setItem(key,h);setMessage("That copy of their LinkedIn page has no Experience or Education yet (LinkedIn loads them as you scroll). Scroll to the bottom of their profile, then ⌘A, ⌘C again.");return}
    if(part==='NOT_PROFILE'){if(explicit)setMessage("That doesn't look like part of a LinkedIn profile. Copy their whole page (⌘A, ⌘C), a section such as Experience, or their About text.");return}
    sessionStorage.setItem(key,h)
    if(part==='OTHER_PERSON'){setMessage(`That LinkedIn profile doesn't mention ${contact.name}, so it wasn't saved.`);return}

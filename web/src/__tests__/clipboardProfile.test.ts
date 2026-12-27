@@ -178,4 +178,74 @@ Interests`
     expect(pastedPart(SAMPLE, 'Gokhul Venkatesh Babu')).toBe('OTHER_PERSON')
     expect(pastedPart('ok thanks', 'Gokhul Venkatesh Babu')).toBe('NOT_PROFILE')
   })
+
+  it('a copied page without Experience is not saved as About text', () => {
+    const top = `0 notifications
+Home
+Messaging
+Ana Weber
+· 3rd
+Principal Analytical Scientist
+Germany
+Contact info
+Acme Pharma
+Some University
+309
+connections
+Activity
+332 followers
+View Ana Weber’s profile
+Ana Weber reposted this
+View Max Roth’s profile
+Max Roth
+• 3rd+
+Recruiter at Acme Pharma
+Ready to shape the future of drug development? Join our early analytics team working on impurity profiling and stability.
+About
+Accessibility
+Talent Solutions
+LinkedIn Corporation © 2026
+Your Own Name
+You are on the messaging overlay. Press enter to open the list of conversations.`
+    expect(looksLikeProfileFor(top, 'Ana Weber')).toBe('NO_SECTIONS')
+    expect(pastedPart(top, 'Ana Weber')).toBe('NO_SECTIONS')
+    expect(pastedPart('View Ana Weber’s profile\n' + 'word '.repeat(40), 'Ana Weber')).not.toBe('ABOUT')
+  })
+
+  it('drops the similar-people sidebar and footer, and takes About only from its section', () => {
+    const page = `Ana Weber
+Principal Analytical Scientist
+Germany
+·
+Acme Pharma
+309
+connections
+People similar to Ana Weber
+View profile
+Max Roth
+Roshan and 99 other mutual connections
+Connect with more people
+Experience
+Principal Scientist Analytics - Dissolution
+Acme Pharma · Full-time
+Jul 2024 - Present
+Education
+Some University logo
+Some University
+Dr. rer. nat., Pharmaceutical and Medicinal Chemistry
+2012 – 2016
+Following
+Companies
+LinkedIn Corporation © 2026
+Your Own Name`
+    const text = cleanLinkedInCopy(page, 'Ana Weber')
+    expect(text).not.toMatch(/Max Roth|mutual|View profile|logo|Your Own Name|Following/)
+    const p = profileFromClipboard(page, 'Ana Weber')
+    expect(p.about).toBe('')
+    expect(p.claims.join(' ')).not.toMatch(/Professional summary/)
+    expect(p.positions[0]).toMatchObject({ title: 'Principal Scientist Analytics - Dissolution', company_name: 'Acme Pharma', start_date: '2024-07' })
+    expect(p.education[0]).toMatchObject({ institution: 'Some University', degree: 'Dr. rer. nat.', start_date: '2012', end_date: '2016' })
+    // The same copy always gives the same profile.
+    expect(profileFromClipboard(page, 'Ana Weber')).toEqual(p)
+  })
 })
