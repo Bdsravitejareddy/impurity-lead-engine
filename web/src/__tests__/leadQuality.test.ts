@@ -26,3 +26,30 @@ describe('lead quality', () => {
     expect(ranked.map(c => c.name)).toEqual(['qc', 'cfo'])
   })
 })
+
+describe('links, filters and LinkedIn length', () => {
+  it('turns openFDA application links into the Drugs@FDA page and leaves others', async () => {
+    const { sourceLink } = await import('../lib/sourceLink')
+    expect(sourceLink('https://api.fda.gov/drug/drugsfda.json?search=application_number:ANDA218405'))
+      .toBe('https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=218405')
+    expect(sourceLink('https://api.fda.gov/drug/drugsfda.json?search=application_number:NDA21436')).toMatch(/ApplNo=021436$/)
+    expect(sourceLink('https://clinicaltrials.gov/study/NCT1')).toBe('https://clinicaltrials.gov/study/NCT1')
+  })
+
+  it('keeps LinkedIn messages and notes within 300 characters', async () => {
+    const { discoveryMessage, connectionNote } = await import('../lib/linkedin')
+    for (const molecule of [null, 'Metformin hydrochloride', 'Sitagliptin and metformin hydrochloride extended-release tablets for oral use'])
+      expect(discoveryMessage({ name: 'Devesh Bhardwaj', molecule }).length).toBeLessThanOrEqual(300)
+    expect(connectionNote({ name: 'Devesh Bhardwaj', molecule: 'metformin' }).length).toBeLessThanOrEqual(300)
+  })
+
+  it('scores a filtered company card from the leads still shown', async () => {
+    const { groupCompanyOpportunities, filterCompanyOpportunityGroups } = await import('../data/opportunityGroups')
+    const lead = (molecule: string, score: number, contacts: any[] = []) => ({ account: { company_id: 'mk', company: 'Mankind' }, opportunity: { molecule, score, priority: 'REVIEW' }, contacts, evidence: [] })
+    const groups = groupCompanyOpportunities([lead('Sitagliptin', 60), lead('Metformin', 58)])
+    const [shown] = filterCompanyOpportunityGroups(groups, { query: 'metformin' })
+    expect(shown.maxScore).toBe(58)
+    expect(shown.moleculeCount).toBe(1)
+    expect(filterCompanyOpportunityGroups(groups, {})[0].maxScore).toBe(60)
+  })
+})
