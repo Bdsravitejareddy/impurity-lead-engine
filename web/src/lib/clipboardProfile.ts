@@ -1,13 +1,14 @@
-import { extractProfessionalProfile, type ProfileExtraction, type ProfilePosition } from '../data/contactIntelligence'
+import { extractProfessionalProfile, type ProfileEducation, type ProfileExtraction, type ProfilePosition } from '../data/contactIntelligence'
 // Turns a LinkedIn profile page copied with Cmd+A, Cmd+C into clean profile text,
 // and decides whether the clipboard holds a profile for a given person.
 
 const NAV = new Set(['skip to main content', 'home', 'my network', 'jobs', 'messaging', 'notifications', 'me', 'for business',
   'try premium for free', 'contact info', 'message', 'more', 'follow', 'connect', 'open to', 'add profile section', 'enhance profile', 'resources'])
 const TAIL = /^(people also viewed|people you may know|you might like|more profiles for you|explore premium profiles|interests|recommendations|causes|languages)$/i
-const SECTIONS = /^(about|activity|experience|education|licenses & certifications|skills|publications|patents|projects|honors & awards|volunteering|courses)$/i
+const SECTIONS = /^(about|activity|featured|experience|education|licenses & certifications|skills|publications|patents|projects|honors & awards|volunteering|courses|top skills)$/i
+const DROPPED = /^(activity|featured)$/i   // posts, comments and reposts are not the person's work
 const EMPLOYMENT = /\s·\s(full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent)$/i
-const NOISE = /^(\d[\d,]* (followers|connections)|\d+\+ connections|show all.*|see all.*|…see more|see more|he\/him|she\/her|they\/them|· \d(st|nd|rd))$/i
+const NOISE = /^(full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent|\d[\d,]* (followers|connections)|\d+\+ connections|show all.*|see all.*|…see more|see more|he\/him|she\/her|they\/them|· \d(st|nd|rd))$/i
 
 const clean = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
 const words = (name: string) => clean(name).toLowerCase().replace(/^(dr|mr|ms|mrs|prof)\.?\s+/, '').split(' ').filter(w => w.length > 1)
@@ -44,7 +45,7 @@ function experienceRoles(lines: string[]): Role[] {
     else if (group) role = { title: prev, company: group, dates: line, place: '' }
     else role = { title: prev2, company: prev, dates: line, place: '' }
     const next = lines[i + 1] || ''
-    if (next && !DATES.test(next) && /,|remote|on-site|hybrid/i.test(next) && next.length < 60 && !DATES.test(lines[i + 3] || '') ) { role.place = next.replace(/\s·\s(remote|on-site|hybrid)$/i, ''); i++ }
+    if (next && !DATES.test(next) && /,|remote|on-site|hybrid/i.test(next) && next.length < 60 && !DATES.test(lines[i + 3] || '') && !TENURE.test(lines[i + 2] || '')) { role.place = next.replace(/\s·\s(remote|on-site|hybrid)$/i, ''); i++ }
     if (role.title) roles.push(role)
     buf = []
   }
@@ -56,9 +57,12 @@ function experienceRoles(lines: string[]): Role[] {
 export function cleanLinkedInCopy(text: string, name = ''): string {
   const lines = String(text || '').split(/\r?\n/).map(clean).filter(Boolean)
   const kept: string[] = []
+  let dropping = false
   for (const line of lines) {
     if (kept.length && kept[kept.length - 1] === line) continue      // LinkedIn repeats each line for screen readers
     if (TAIL.test(line) && kept.some(l => /^experience$/i.test(l))) break
+    if (SECTIONS.test(line)) dropping = DROPPED.test(line)
+    if (dropping) continue
     if (NAV.has(line.toLowerCase()) || NOISE.test(line)) continue
     kept.push(line)
   }
@@ -84,16 +88,60 @@ export function profileFromClipboard(text: string, name: string): ProfileExtract
   let end = lines.findIndex((l, j) => j > start && SECTIONS.test(l))
   if (end < 0) end = lines.length
   const roles = start < 0 ? [] : lines.slice(start + 1, end).join('\n').split(/\n\s*\n/).map(b => b.split('\n').filter(Boolean)).filter(b => b.length >= 3)
-  if (!roles.length) return base
-  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-  const iso = (d: string) => { const m = /^([a-z]{3})[a-z]*\s+(\d{4})$/i.exec(d.trim()); return m && MONTHS.includes(m[1].toLowerCase()) ? `${m[2]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}` : d.trim() }
+  const education = educationEntries(lines)
+  const cleanBase = { ...base, works: (base.works || []).filter(w => w.work_type !== 'PROFESSIONAL_ACTIVITY'), ...(education.length ? { education } : {}) }
+  if (!roles.length) return cleanBase
+  const iso = isoDate
   const split = (d: string) => { const [a, b = ''] = d.split(/\s*[-–]\s*/); return { start_date: iso(a), end_date: /present/i.test(b) ? '' : iso(b) } }
   const positions: ProfilePosition[] = roles.map(([company, title, dates, place]) => ({ title, company_name: company, ...split(dates), location: place || undefined, attribution: 'PERSON_DIRECT' as const, confidence: 0.9 }))
   const current = positions.find(p => !p.end_date) || positions[0]
-  const headline = lines[1] && !SECTIONS.test(lines[1]) ? lines[1] : base.headline
+  const headline = start > 1 && lines[1] && !SECTIONS.test(lines[1]) ? lines[1] : base.headline
   const claims = [
     `Current title: ${current.title}`, `Current company: ${current.company_name}`,
     ...base.claims.filter(c => !/^Current (title|company):/i.test(c)),
   ]
-  return { ...base, claims, headline, currentTitle: current.title, currentCompany: current.company_name, positions }
+  return { ...cleanBase, claims, headline, currentTitle: current.title, currentCompany: current.company_name, positions }
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const isoDate = (d: string) => { const m = /^([a-z]{3})[a-z]*\s+(\d{4})$/i.exec(d.trim()); return m && MONTHS.includes(m[1].toLowerCase()) ? `${m[2]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}` : d.trim() }
+
+/** LinkedIn's education list: School / Degree, Field / Dates, then grade or activities. */
+function educationEntries(lines: string[]): ProfileEducation[] {
+  const start = lines.findIndex(l => /^education$/i.test(l))
+  if (start < 0) return []
+  let end = lines.findIndex((l, j) => j > start && SECTIONS.test(l))
+  if (end < 0) end = lines.length
+  const out: ProfileEducation[] = []
+  let buf: string[] = []
+  for (const line of lines.slice(start + 1, end)) {
+    if (!DATES.test(line) && !/^\d{4}$/.test(line)) { buf.push(line); continue }
+    const [a, b = ''] = line.replace(/\s·\s.*$/, '').split(/\s*[-–]\s*/)
+    const school = buf.length >= 2 ? buf[buf.length - 2] : buf[0]
+    const degreeLine = buf.length >= 2 ? buf[buf.length - 1] : ''
+    if (school) {
+      const [degree, ...field] = degreeLine.split(/,\s*/)
+      out.push({ institution: school, degree: degree || undefined, field: field.join(', ') || undefined, start_date: isoDate(b ? a : ''), end_date: isoDate(b || a), confidence: 0.85 })
+    }
+    buf = []
+  }
+  if (!out.length && buf.length) { const [degree, ...field] = (buf[1] || '').split(/,\s*/); out.push({ institution: buf[0], degree: degree || undefined, field: field.join(', ') || undefined, confidence: 0.8 }) }
+  return out
+}
+
+/** What a pasted piece of a profile is: a whole page, some sections, or just the About text. */
+export function pastedPart(text: string, name: string): 'PROFILE' | 'SECTIONS' | 'ABOUT' | 'OTHER_PERSON' | 'NOT_PROFILE' {
+  const verdict = looksLikeProfileFor(text, name)
+  if (verdict === 'MATCH') return 'PROFILE'
+  const fullPage = /(^|\n)\s*(contact info|\d+\+? connections|my network|messaging)\s*(\n|$)/i.test(text)
+  if (verdict === 'OTHER_PERSON') return fullPage ? 'OTHER_PERSON' : 'SECTIONS'
+  const prose = clean(text)
+  if (prose.length >= 80 && prose.split(' ').length >= 15) return 'ABOUT'
+  return 'NOT_PROFILE'
+}
+
+/** A profile holding only the pasted About text. */
+export function aboutOnly(text: string): ProfileExtraction {
+  const about = String(text || '').split(/\r?\n/).map(clean).filter(Boolean).filter(l => !/^(about|…see more|see more)$/i.test(l)).join('\n\n')
+  return { claims: [`Professional summary: ${about.slice(0, 600)}`], about, currentTitle: '', headline: '', currentCompany: '', location: '', skills: [], certifications: [], activities: [], positions: [], education: [], themes: [], keywords: [], works: [] }
 }

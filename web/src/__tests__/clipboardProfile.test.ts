@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanLinkedInCopy, looksLikeProfileFor, profileFromClipboard } from '../lib/clipboardProfile'
+import { aboutOnly, cleanLinkedInCopy, looksLikeProfileFor, pastedPart, profileFromClipboard } from '../lib/clipboardProfile'
 
 const SAMPLE = `Skip to main content
 Home
@@ -119,5 +119,63 @@ describe('clipboard LinkedIn capture', () => {
       ['Scientist, CMC', 'Nova Therapeutics'],
     ])
     expect(p.currentCompany).toBe('Cipla')
+  })
+
+  it('ignores the Activity feed, employment-type lines and reads the degree', () => {
+    const page = `Gokhul Venkatesh Babu
+Scientist at Bayer
+Berkeley, California, United States
+Contact info
+Activity
+Activity
+699 followers
+Posts
+Comments
+Gokhul Venkatesh Babu reposted this
+View Bill Anderson’s profile
+5d • Edited •
+Experience
+Experience
+Bayer
+Bayer
+4 yrs 6 mos
+Scientist
+Scientist
+Aug 2025 - Present · 1 yr 5 mos
+Senior Associate Staff Development Scientist
+Aug 2021 - Aug 2025 · 4 yrs 1 mo
+California State University, Fresno
+California State University, Fresno
+2 yrs
+Graduate Teaching Associate
+Part-time
+Aug 2017 - Jun 2019 · 1 yr 11 mos
+Education
+Education
+California State University, Fresno
+California State University, Fresno
+Master of Science - MS, Biotechnology
+Master of Science - MS, Biotechnology
+2017 - 2019
+2017 - 2019
+Interests`
+    const p = profileFromClipboard(page, 'Gokhul Venkatesh Babu')
+    expect(p.works.map(w => w.title).join(' ')).not.toMatch(/reposted|View Bill|Edited|Comments/)
+    expect(cleanLinkedInCopy(page, 'Gokhul Venkatesh Babu')).not.toMatch(/reposted|followers|Posts/)
+    expect(p.positions.map(x => [x.title, x.company_name])).toEqual([
+      ['Scientist', 'Bayer'],
+      ['Senior Associate Staff Development Scientist', 'Bayer'],
+      ['Graduate Teaching Associate', 'California State University, Fresno'],
+    ])
+    expect(p.education).toEqual([expect.objectContaining({ institution: 'California State University, Fresno', degree: 'Master of Science - MS', field: 'Biotechnology', start_date: '2017', end_date: '2019' })])
+  })
+
+  it('takes a pasted About paragraph or one section on its own', () => {
+    const about = 'The advancement of medical science depends on our ability to quantify, refine, and optimize the therapies we pioneer. With a strong foundation in bioanalytical sciences, I specialize in developing analytical methods.'
+    expect(pastedPart(about, 'Gokhul Venkatesh Babu')).toBe('ABOUT')
+    expect(aboutOnly(about).about).toBe(about)
+    expect(pastedPart('Experience\nScientist\nBayer · Full-time\nAug 2025 - Present\n' + 'x '.repeat(100), 'Gokhul Venkatesh Babu')).toBe('SECTIONS')
+    expect(pastedPart(SAMPLE, 'Gokhul Venkatesh Babu')).toBe('OTHER_PERSON')
+    expect(pastedPart('ok thanks', 'Gokhul Venkatesh Babu')).toBe('NOT_PROFILE')
   })
 })
