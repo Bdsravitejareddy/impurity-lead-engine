@@ -49,7 +49,7 @@ describe('linkedin search keywords', () => {
   it('greets by the expanded first name', () => {
     const name = fullName('A. Lux', 'alberto.lux@mail.polimi.it')
     expect(connectionNote({ name })).toMatch(/^Hi Alberto,/)
-    expect(discoveryMessage({ name })).toMatch(/^Thanks for connecting, Alberto\./)
+    expect(discoveryMessage({ name })).toMatch(/^Hi Alberto,/)
   })
   it('searches by name only when the company comes from an old paper', () => {
     const now = new Date('2026-12-26')

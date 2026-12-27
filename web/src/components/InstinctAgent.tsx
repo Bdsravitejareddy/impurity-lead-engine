@@ -41,7 +41,8 @@ Every call: POST, JSON body, headers
    -> {submission_id}. Stays PENDING until a person approves it in the dashboard.
 3. agent_submit_draft    {"p": {"contact_id" OR "contact_submission_id", "opportunity_id"?, "channel": "EMAIL"|"LINKEDIN",
    "linkedin_type": "NOTE"|"MESSAGE" (LinkedIn), "subject" (email), "body" (email < 4000 chars,
-   LinkedIn note or message <= 300 characters)}}  Drafts that mention SVAK are refused.
+   LinkedIn note or message <= 300 characters)}}
+   Format: "Hi <first name>," then "Hope you're doing well." ... "Best Regards,". One draft per person at a time.  Drafts that mention SVAK are refused.
 4. agent_approved_drafts {}  -> drafts approved by the team and not yet sent (send only these).
 5. agent_log_touch       {"p": {"submission_id"? | "contact_id"? | "email"?, "opportunity_id"?, "channel": EMAIL|LINKEDIN|CALL|MEETING,
    "direction": OUTBOUND|INBOUND, "outcome": SENT|NO_REPLY|REPLIED|MEETING_BOOKED|NOT_INTERESTED|BOUNCED|WRONG_PERSON,
@@ -222,7 +223,17 @@ export function SendQueue({ readOnly }: { readOnly: boolean }) {
   }
   const copy = async (r: QueueRow) => { await navigator.clipboard.writeText(r.body || ''); setMsg(`Copied the ${r.linkedin_type === 'MESSAGE' ? 'message' : 'note'} for ${r.name}.`) }
   if (!rows || rows.length === 0) return null
-  const unsent = scheduleSends(rows.filter(r => !r.sent_at), new Date(), rows.filter(r => r.sent_at).map(r => new Date(r.sent_at as string)))
+  // One card per person: a LinkedIn note first (they must connect before a message), else the oldest.
+  const pending = rows.filter(r => !r.sent_at)
+  const personKey = (r: QueueRow) => r.contact_id || r.name.toLowerCase()
+  const firstFor = new Map<string, QueueRow>()
+  for (const r of pending) {
+    const k = personKey(r), cur = firstFor.get(k)
+    const isNote = (x: QueueRow) => x.channel === 'LINKEDIN' && x.linkedin_type !== 'MESSAGE'
+    if (!cur || (isNote(r) && !isNote(cur))) firstFor.set(k, r)
+  }
+  const extra = (r: QueueRow) => pending.filter(x => personKey(x) === personKey(r)).length - 1
+  const unsent = scheduleSends([...firstFor.values()], new Date(), rows.filter(r => r.sent_at).map(r => new Date(r.sent_at as string)))
   const waiting = rows.filter(r => r.sent_at && !r.reply)
   const label = (r: QueueRow) => r.channel === 'EMAIL' ? 'Email' : r.linkedin_type === 'MESSAGE' ? 'LinkedIn message' : 'LinkedIn note'
   return <section className="panel agent-inbox send-queue">
@@ -234,6 +245,7 @@ export function SendQueue({ readOnly }: { readOnly: boolean }) {
       <strong>{r.name}</strong>
       <span className="muted">{[r.title, r.company].filter(Boolean).join(' · ')}</span>
       <p className="agent-body">{r.body}</p>
+      {extra(r) > 0 && <span className="muted">{extra(r)} more draft{extra(r) > 1 ? 's' : ''} for {r.name.split(' ')[0]} wait until this one is sent.</span>}
       <div className="agent-actions">
         <button className="refresh" onClick={() => copy(r)}><Copy size={15}/> Copy</button>
         {r.linkedin_url && <a className="refresh" href={r.linkedin_url} target="_blank" rel="noreferrer">Open LinkedIn <ExternalLink size={13}/></a>}
