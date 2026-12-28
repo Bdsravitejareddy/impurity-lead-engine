@@ -680,3 +680,9 @@ a.brief-name:hover{color:var(--violet)}
 .sort-group select{padding:7px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font:14px var(--ui)}
 
 .capture-dot{display:inline-flex;align-items:center;gap:6px;margin-left:10px;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(31,45,26,.1);font-size:11px;letter-spacing:.02em;text-transform:none;color:#3b4652;vertical-align:middle}.capture-dot i{width:8px;height:8px;border-radius:50%;display:inline-block;background:#9aa3ad}.capture-dot.red i{background:#d93a3a;box-shadow:0 0 0 3px rgba(217,58,58,.18)}.capture-dot.yellow i{background:#e6b422;box-shadow:0 0 0 3px rgba(230,180,34,.2);animation:capturepulse 1s ease-in-out infinite}.capture-dot.grey i{background:#9aa3ad}@keyframes capturepulse{50%{opacity:.4}}
+
+/* Conflicting information between pasted sources (Contact 360 overview). */
+.conflicts-panel { border-left: 3px solid #d97706; }
+.conflict-row { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr 2fr; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(0,0,0,.06); align-items: start; }
+.conflict-row .statusbadge { margin-right: 6px; }
+@media (max-width: 760px) { .conflict-row { grid-template-columns: 1fr; gap: 4px; } }

@@ -8,15 +8,18 @@ const TAIL = /^(people also viewed|people you may know|you might like|more profi
 // LinkedIn's sidebar blocks (other people), skipped until the next profile section.
 const SIDEBAR = /^(people similar to .*|people also viewed|people you may know|more profiles for you|connect with more people|following|interests)$/i
 // LinkedIn's footer and messaging overlay: everything after is not the profile (and may hold your own name).
-const FOOTER = /^(linkedin corporation ©.*|accessibility|talent solutions|community guidelines|you are on the messaging overlay.*|compose message)$/i
+const FOOTER = /^(linkedin corporation ©.*|explore premium profiles|you might like|pages for you|accessibility|talent solutions|community guidelines|you are on the messaging overlay.*|compose message)$/i
 // Signs that a text is a copied LinkedIn page rather than a paragraph.
 const PAGE = /(^|\n)\s*(\d+ notifications|contact info|\d[\d,]*\+? connections|connections|view [^\n]{1,60}[’']s profile|[^\n]{1,60} reposted this|linkedin corporation ©[^\n]*)\s*(\n|$)/i
 const SECTIONS = /^(about|activity|featured|experience|education|licenses & certifications|skills|publications|patents|projects|honors & awards|volunteering|courses|top skills)$/i
 const DROPPED = /^(activity|featured)$/i   // posts, comments and reposts are not the person's work
 const EMPLOYMENT = /\s·\s(full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent)$/i
-const NOISE = /^(view profile|·|· \d(?:st|nd|rd|th)\+?|•? ?\d(?:st|nd|rd|th)\+?|.+ logo|.+ and \d+ other mutual connections?|\d+ mutual connections?|full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent|\d[\d,]* (followers|connections)|\d+\+ connections|show all.*|see all.*|…see more|see more|he\/him|she\/her|they\/them|· \d(st|nd|rd))$/i
+const NOISE = /^(-{2,}|[*•·\-]|status is online|navigating to .*|show all.*|.+ commented on .+|.+ (?:liked|reposted|celebrated) .+|\d+ reactions?\d*|view profile|·|· \d(?:st|nd|rd|th)\+?|•? ?\d(?:st|nd|rd|th)\+?|.+ logo|.+ and \d+ other mutual connections?|\d+ mutual connections?|full-time|part-time|contract|self-employed|freelance|internship|apprenticeship|seasonal|permanent|\d[\d,]* (followers|connections)|\d+\+ connections|show all.*|see all.*|…see more|see more|he\/him|she\/her|they\/them|· \d(st|nd|rd))$/i
 
-const clean = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
+// One line of copied text: markdown links (some browsers copy them) and list bullets removed,
+// LinkedIn's counted headings ("Education (4)") reduced to the heading.
+const clean = (s: string) => s.replace(/\u00a0/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*[*•]\s+/, '').replace(/\s+/g, ' ').trim()
+  .replace(/^(Experience|Education|Skills|Licenses & certifications|Projects|Publications|Patents|Volunteering|Honors & awards|Courses|Languages) \(\d+\)$/, '$1')
 const words = (name: string) => clean(name).toLowerCase().replace(/^(dr|mr|ms|mrs|prof)\.?\s+/, '').split(' ').filter(w => w.length > 1)
 
 /** Is this clipboard text a copied LinkedIn profile page for this person? */
@@ -30,7 +33,9 @@ export function looksLikeProfileFor(text: string, name: string): 'MATCH' | 'OTHE
   const parts = words(name)
   if (!parts.length) return 'OTHER_PERSON'
   const first = parts[0], last = parts[parts.length - 1]
-  return top.includes(first) && top.includes(last) ? 'MATCH' : 'OTHER_PERSON'
+  // LinkedIn shows people outside your network as "First L." (e.g. "Isaac C.").
+  const short = new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+${last[0]}\\.`, 'i')
+  return top.includes(first) && (top.includes(last) || short.test(top)) ? 'MATCH' : 'OTHER_PERSON'
 }
 
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
@@ -78,7 +83,8 @@ export function cleanLinkedInCopy(text: string, name = ''): string {
     kept.push(line)
   }
   const parts = words(name)
-  const at = parts.length ? kept.findIndex(l => parts.every(w => l.toLowerCase().includes(w))) : -1
+  const short = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : ''
+  const at = parts.length ? kept.findIndex(l => parts.every(w => l.toLowerCase().includes(w)) || (short && l.toLowerCase() === short)) : -1
   const body = at > 0 ? kept.slice(at) : kept
   const start = body.findIndex(l => /^experience$/i.test(l))
   if (start < 0) return body.join('\n')
@@ -229,4 +235,19 @@ export function profileFromBio(text: string, name: string, currentCompany = ''):
     ...f.personal.map(s => `Personal: ${s}`),
   ]
   return { claims, about, currentTitle: '', headline: '', currentCompany: '', location: '', skills: [], certifications: [], activities: [], positions: f.positions, education: f.education, themes: [], keywords: [], works: [] }
+}
+
+/** The person's own LinkedIn link, from a copy that kept its links (markdown): taken only
+ *  from the line with their name, never from sidebars, messaging or other people. */
+export function linkedinUrlIn(text: string, name: string): string | null {
+  const parts = words(name)
+  if (!parts.length) return null
+  const short = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : ''
+  for (const line of String(text || '').split(/\r?\n/).slice(0, 80)) {
+    const m = /^\s*\[([^\]]+)\]\((https:\/\/(?:[a-z]{2,3}\.)?(?:www\.)?linkedin\.com\/in\/([A-Za-z0-9\-_%]+))\/?[^)]*\)\s*$/.exec(line)
+    if (!m) continue
+    const label = clean(m[1]).toLowerCase()
+    if (parts.every(w => label.includes(w)) || (short && label === short)) return `https://www.linkedin.com/in/${m[3]}`
+  }
+  return null
 }
