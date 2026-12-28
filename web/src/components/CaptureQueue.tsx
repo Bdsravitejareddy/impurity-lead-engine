@@ -4,7 +4,7 @@
 // what is already saved, and saves them, so you can paste several profiles in a
 // row without waiting. Shows "Saving N profiles…" in the header while it works.
 import { useEffect, useRef, useState } from 'react'
-import { profileFromBio, profileFromClipboard, cleanLinkedInCopy, bioText, linkedinUrlIn } from '../lib/clipboardProfile'
+import { activityFromClipboard, profileFromBio, profileFromClipboard, cleanLinkedInCopy, bioText, linkedinUrlIn } from '../lib/clipboardProfile'
 import { findConflicts, sourceName } from '../lib/captureConflicts'
 import { saveSuppliedProfile } from '../data/profileSave'
 
@@ -19,7 +19,7 @@ export async function processCapture(db: any, row: any) {
   const company = companyRes.data?.legal_name || ''
   const name = c.display_name || ''
   const text = String(row.raw_text || '')
-  const profile = row.part === 'ABOUT' ? profileFromBio(text, name, company) : profileFromClipboard(text, name)
+  const profile = row.part === 'ABOUT' ? profileFromBio(text, name, company) : row.part === 'ACTIVITY' ? activityFromClipboard(text, name) : profileFromClipboard(text, name)
   const url = row.source_url || c.profile_url || `manual://${c.id}/profile`
   // What is already saved (from other sources) to compare against.
   const [srcs, pos, edu] = await Promise.all([
@@ -35,10 +35,11 @@ export async function processCapture(db: any, row: any) {
     { currentTitle: profile.currentTitle, currentCompany: profile.currentCompany, positions: profile.positions, education: profile.education },
     sourceName(url),
   )
-  const raw = row.part === 'ABOUT' ? (bioText(text) || text.trim()) : cleanLinkedInCopy(text, name)
-  const profileUrl = c.profile_url ? undefined : linkedinUrlIn(text, name) || undefined
+  // An activity page is mostly other people's posts: only their own notes are kept as its text.
+  const raw = row.part === 'ABOUT' ? (bioText(text) || text.trim()) : row.part === 'ACTIVITY' ? profile.claims.join('\n') : cleanLinkedInCopy(text, name)
+  const profileUrl = c.profile_url || row.part === 'ACTIVITY' ? undefined : linkedinUrlIn(text, name) || undefined
   await saveSuppliedProfile(db, { id: c.id, name, title: c.title, function: c.department, profile_url: c.profile_url, display_name: c.display_name, department: c.department },
-    { name, raw, url, profileUrl, kind: 'PROFESSIONAL_PROFILE', profile, research: false, partial: row.part !== 'PROFILE' })
+    { name, raw, url, profileUrl, kind: 'PROFESSIONAL_PROFILE', profile, research: false, partial: row.part !== 'PROFILE', factsOnly: row.part === 'ACTIVITY' })
   return { roles: profile.positions.length, education: profile.education.length, has_about: Boolean(profile.about), conflicts }
 }
 
