@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { aboutOnly, cleanLinkedInCopy, looksLikeProfileFor, pastedPart, profileFromClipboard } from '../lib/clipboardProfile'
+import { aboutOnly, cleanLinkedInCopy, looksLikeProfileFor, pastedPart, profileFromBio, profileFromClipboard } from '../lib/clipboardProfile'
+import { normalizeProfileRows } from '../data/profilePersistence'
 
 const SAMPLE = `Skip to main content
 Home
@@ -84,6 +85,20 @@ University of Mumbai
 Master of Pharmacy
 2009 - 2011
 People also viewed`
+
+const BIO = `[Skip to main content](https://example.com/#main)
+* [Contact Us](https://example.com/contact/)
+LEADING BY SCIENCE AND
+experience
+[Company](https://example.com/company/) / Sam Rivera, M.D.
+Sam Rivera joined us as Executive Vice President, Corporate Development and Chief Business Officer in June 2024.
+Their career has interwoven science, innovation, business, and medicine, encompassing over 20 years of experience in licensing and deal-making.
+Prior to Acme, Sam was a partner at North Star Ventures focusing on new company formations. Previously, Sam founded Helix Bio and served as its CEO & President, where Sam led the IPO and advanced the lead program through Phase 3 development.
+Earlier, Sam was a partner in the life sciences practice at Kline Partners, and an executive at Celgene, where Sam led licensing and M&A activities totaling more than $6.7 billion.
+Sam holds a B.A. in Psychology from Stanford University, a Master of Philosophy in Epidemiology from Cambridge University, an M.D. from Weill Cornell Medical College, and an MBA from Harvard Business School.
+Sam lives in the Bay Area with family and a dog. Sam can be found enjoying outdoor sports such as cycling and hiking, building Lego sets, and listening to music.
+* [Privacy Policy](https://example.com/privacy/)
+ACME® is a registered trademark of Acme.`
 
 describe('clipboard LinkedIn capture', () => {
   it('only takes a copied LinkedIn profile that names the person', () => {
@@ -247,5 +262,39 @@ Your Own Name`
     expect(p.education[0]).toMatchObject({ institution: 'Some University', degree: 'Dr. rer. nat.', start_date: '2012', end_date: '2016' })
     // The same copy always gives the same profile.
     expect(profileFromClipboard(page, 'Ana Weber')).toEqual(p)
+  })
+
+  it('reads a company bio: roles, deals, degrees and interests', () => {
+    expect(looksLikeProfileFor(BIO, 'Sam Rivera')).toBe('NOT_PROFILE')   // "experience" on a website is not LinkedIn's section
+    expect(pastedPart(BIO, 'Sam Rivera')).toBe('ABOUT')
+    const p = profileFromBio(BIO, 'Sam Rivera', 'Acme')
+    expect(p.positions.map(x => [x.title, x.company_name])).toEqual([
+      ['Executive Vice President, Corporate Development and Chief Business Officer', 'Acme'],
+      ['Founder, CEO & President', 'Helix Bio'],
+      ['Partner', 'North Star Ventures'],
+      ['Partner', 'Kline Partners'],
+      ['Executive', 'Celgene'],
+    ])
+    expect(p.positions[0].start_date).toBe('2024-06')
+    expect(p.education.map(e => [e.degree, e.field, e.institution])).toEqual([
+      ['B.A.', 'Psychology', 'Stanford University'],
+      ['Master of Philosophy', 'Epidemiology', 'Cambridge University'],
+      ['M.D.', undefined, 'Weill Cornell Medical College'],
+      ['MBA', undefined, 'Harvard Business School'],
+    ])
+    const claims = p.claims.join('\n')
+    expect(claims).toMatch(/Achievement: .*\$6\.7 billion/)
+    expect(claims).toMatch(/Achievement: .*IPO/)
+    expect(claims).toMatch(/Personal: .*cycling and hiking/)
+    expect(claims).toMatch(/Experience: .*20 years/)
+    expect(claims).not.toMatch(/Skip to main content|Privacy|trademark/)
+  })
+
+  it('saves each fact once', () => {
+    const p = profileFromBio(BIO, 'Sam Rivera', 'Acme')
+    const rows = normalizeProfileRows(p, 'c1', 's1', (v: any) => v || null)
+    const texts = rows.claims.map(c => c.claim_text)
+    expect(new Set(texts).size).toBe(texts.length)
+    expect(texts.filter(t => t.startsWith('Professional summary:')).length).toBe(1)
   })
 })

@@ -25,7 +25,7 @@ export function isLinkedInPage(text: string): boolean { return PAGE.test(String(
 export function looksLikeProfileFor(text: string, name: string): 'MATCH' | 'OTHER_PERSON' | 'NOT_PROFILE' | 'NO_SECTIONS' {
   const t = String(text || '')
   if (t.length < 200) return 'NOT_PROFILE'
-  if (!/(^|\n)\s*(Experience|Education)\s*(\r?\n|$)/i.test(t)) return isLinkedInPage(t) ? 'NO_SECTIONS' : 'NOT_PROFILE'
+  if (!/(^|\n)\s*(Experience|Education)\s*(\r?\n|$)/.test(t) || !(isLinkedInPage(t) || t.split(/\r?\n/).some(l => DATES.test(clean(l))))) return isLinkedInPage(t) ? 'NO_SECTIONS' : 'NOT_PROFILE'
   const top = t.slice(0, 6000).toLowerCase()
   const parts = words(name)
   if (!parts.length) return 'OTHER_PERSON'
@@ -163,4 +163,70 @@ export function pastedPart(text: string, name: string): 'PROFILE' | 'SECTIONS' |
 export function aboutOnly(text: string): ProfileExtraction {
   const about = String(text || '').split(/\r?\n/).map(clean).filter(Boolean).filter(l => !/^(about|…see more|see more)$/i.test(l)).join('\n\n')
   return { claims: [`Professional summary: ${about.slice(0, 600)}`], about, currentTitle: '', headline: '', currentCompany: '', location: '', skills: [], certifications: [], activities: [], positions: [], education: [], themes: [], keywords: [], works: [] }
+}
+
+// ---------- Bios from company websites (and LinkedIn About text) ----------
+
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+const DEGREE = String.raw`(?:B\.?\s?A\.?|B\.?\s?S\.?c?\.?|A\.?B\.?|M\.?\s?A\.?|M\.?\s?S\.?c?\.?|M\.?\s?D\.?|Ph\.?\s?D\.?|D\.?\s?Phil\.?|M\.?\s?B\.?\s?A\.?|J\.?\s?D\.?|Pharm\.?\s?D\.?|M\.?\s?Pharm\.?|B\.?\s?Pharm\.?|M\.?\s?Tech\.?|B\.?\s?Tech\.?|(?:Master|Bachelor|Doctor)(?:'s)?(?: of [A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+){0,2})?|doctorate|master's degree|bachelor's degree)`
+const SCHOOL = String.raw`((?:[A-Z][\w.&'’\-]*\s)*(?:University|College|School|Institute|Universität|Universidad|Polytechnic|IIT|ETH)(?:\s(?:of|for|in)\s[A-Z][\w.\-]*(?:\s[A-Z][\w.\-]*){0,3})?)`
+const EDU = new RegExp(String.raw`\b(${DEGREE})(?:\s+(?:degree\s+)?in\s+([A-Z][A-Za-z&\- ]+?))?,?\s+(?:from|at)\s+(?:the\s+)?${SCHOOL}`, 'g')
+const ORG = String.raw`([A-Z][\w&.’'\-]*(?:\s(?:&\s)?[A-Z][\w&.’'\-]*){0,5})`
+const ROLE_AT = new RegExp(String.raw`\b(?:was|is|as|served as|worked as|became|and|,)\s+(?:a|an|the)\s+((?:[A-Z]?[a-z]+|[A-Z][A-Za-z&]+)(?:\s(?:[A-Z]?[a-z]+|[A-Z][A-Za-z&]+|&)){0,5}?)\s+(?:in\s+the\s+[\w\s]{2,40}?\s+(?:practice|group|team|division|unit)\s+)?(?:at|with)\s+${ORG}`, 'g')
+const FOUNDED = new RegExp(String.raw`\b(?:co-)?founded\s+${ORG}(?:\s+and\s+served\s+as\s+its\s+([A-Z][\w&, ]+?))?(?=[,.;]|\s+where|\s+and\b|$)`, 'g')
+const JOINED = new RegExp(String.raw`\bjoined\s+(?:us|the company|[A-Z][\w& ]+?)\s+as\s+([A-Z][\w,&\- ]+?)\s+in\s+((?:${MONTH_NAMES.join('|')})\s+\d{4}|\d{4})`, 'i')
+const NOT_TITLE = /^(group|number|team|company|career|range|variety|leader in|member|part)$/i
+
+const linkText = (s: string) => s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+const sentences = (s: string) => s.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z“"])/).map(x => x.trim()).filter(Boolean)
+
+/** The prose of a pasted bio: menus, link lists, breadcrumbs and footers dropped. */
+export function bioText(text: string): string {
+  return String(text || '').split(/\r?\n/).map(l => clean(linkText(l)).replace(/^[*•\-]\s*/, ''))
+    .filter(l => l.split(' ').length >= 12 && !/©|cookie|privacy policy|terms of use|trademark/i.test(l))
+    .join('\n\n')
+}
+
+/** Facts from a written bio: past roles, degrees, achievements and personal interests. */
+export function bioFacts(text: string, name: string, currentCompany = ''): { positions: ProfilePosition[]; education: ProfileEducation[]; achievements: string[]; personal: string[]; experience: string[] } {
+  const prose = bioText(text)
+  const flat = prose.replace(/\s+/g, ' ')
+  const education: ProfileEducation[] = []
+  for (const m of flat.matchAll(EDU)) {
+    const institution = m[3].trim().replace(/\s+(and|in)$/, '')
+    if (!education.some(e => e.institution === institution && e.degree === m[1])) education.push({ institution, degree: m[1].length <= 10 ? m[1].replace(/\s+/g, '') : m[1], field: m[2]?.trim() || undefined, confidence: 0.8 })
+  }
+  const positions: ProfilePosition[] = []
+  const add = (title: string, company: string, start = '') => {
+    title = title.trim().replace(/[,\s]+$/, ''); company = company.trim().replace(/[’']s$/, '').replace(/[,.\s]+$/, '')
+    if (!title || !company || NOT_TITLE.test(title) || title.split(' ').length > 12) return
+    if (positions.some(p => p.company_name?.toLowerCase() === company.toLowerCase())) return
+    positions.push({ title: title[0].toUpperCase() + title.slice(1), company_name: company, start_date: start || undefined, end_date: start ? '' : undefined, attribution: 'PERSON_DIRECT', confidence: 0.75 })
+  }
+  const joined = JOINED.exec(flat)
+  if (joined && currentCompany) {
+    const [mon, yr] = joined[2].split(' ')
+    add(joined[1], currentCompany, yr ? `${yr}-${String(MONTH_NAMES.indexOf(mon.toLowerCase()) + 1).padStart(2, '0')}` : mon)
+  }
+  for (const m of flat.matchAll(FOUNDED)) add(m[2] ? `Founder, ${m[2]}` : 'Founder', m[1])
+  for (const m of flat.matchAll(ROLE_AT)) add(m[1], m[2])
+  const all = sentences(prose)
+  const first = clean(name).split(' ')[0] || ''
+  const achievements = all.filter(s => /\$\s?[\d.,]+\s*(billion|million|bn|mn|m|b)\b|\bIPO\b|\bPhase\s?(1|2|3|I{1,3})\b|\bapprov(al|ed)\b|\bacqui(red|sition)\b|\blaunch(ed)?\b|\bfirst[- ](in[- ]class|ever)?\b.*\b(therapy|drug|approval|product)\b|\bpatents?\b/i.test(s))
+  const personal = all.filter(s => /\b(enjoy(s|ing)?|hobb(y|ies)|can be found|outside (of )?work|spare time|free time|passionate about (?!science|research)|lives (in|with)|loves?|married|children|dog|cycling|hiking|running|music)\b/i.test(s))
+  const experience = all.filter(s => /\b\d+\+?\s+years\b/i.test(s) && !personal.includes(s)).slice(0, 2)
+  return { positions, education, achievements: achievements.filter(s => !personal.includes(s)).slice(0, 6), personal: personal.slice(0, 4), experience: first ? experience : experience }
+}
+
+/** A profile from a pasted bio or About text. */
+export function profileFromBio(text: string, name: string, currentCompany = ''): ProfileExtraction {
+  const about = bioText(text) || String(text || '').trim()
+  const f = bioFacts(text, name, currentCompany)
+  const claims = [
+    `Professional summary: ${about.slice(0, 600)}`,
+    ...f.experience.map(s => `Experience: ${s}`),
+    ...f.achievements.map(s => `Achievement: ${s}`),
+    ...f.personal.map(s => `Personal: ${s}`),
+  ]
+  return { claims, about, currentTitle: '', headline: '', currentCompany: '', location: '', skills: [], certifications: [], activities: [], positions: f.positions, education: f.education, themes: [], keywords: [], works: [] }
 }
