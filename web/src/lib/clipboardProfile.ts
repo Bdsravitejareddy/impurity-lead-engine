@@ -113,6 +113,9 @@ export function profileFromClipboard(text: string, name: string): ProfileExtract
   const about = at < 0 ? '' : lines.slice(at + 1, atEnd).filter(l => !/^(…see more|see more)$/i.test(l)).join('\n\n')
   const cleanBase = { ...base, about, claims: base.claims.filter(c => about || !/^Professional summary:/i.test(c)),
     works: (base.works || []).filter(w => w.work_type !== 'PROFESSIONAL_ACTIVITY'), ...(education.length ? { education } : {}) }
+  // Rapport notes (comments, follows, volunteering, languages, recommendations) are kept as their own claims.
+  const rapport = linkedinRapport(text, name)
+  if (rapport.length) cleanBase.claims = [...cleanBase.claims, ...rapport]
   if (!roles.length) return cleanBase
   const iso = isoDate
   const split = (d: string) => { const [a, b = ''] = d.split(/\s*[-–]\s*/); return { start_date: iso(a), end_date: /present/i.test(b) ? '' : iso(b) } }
@@ -250,4 +253,74 @@ export function linkedinUrlIn(text: string, name: string): string | null {
     if (parts.every(w => label.includes(w)) || (short && label === short)) return `https://www.linkedin.com/in/${m[3]}`
   }
   return null
+}
+
+// ---------- Rapport notes from a LinkedIn page ----------
+// What a person publicly shows beyond their CV: whose posts they comment on and what they
+// say, who and what they follow, volunteering, causes, languages, honours and
+// recommendations. Stored as written (quoted); nothing is inferred from it.
+
+const HEADING = /^(about|activity|featured|experience|education|licenses & certifications|skills|publications|patents|projects|honors & awards|volunteering|courses|top skills|following|interests|recommendations|causes|languages|people similar to .*|people also viewed|people you may know|more profiles for you|explore premium profiles|you might like|pages for you|connect with more people)$/i
+const FILLER = /^(-{2,}|[*•·\-]|follow|following|connect|message|show all.*|see more|…see more|posts|comments|images|videos|documents|articles|newsletters|events|top voices|companies|groups|schools|received|given|\d[\d,]* (followers?|members?)|\d+ reactions?\d*|\d+( comments?| reposts?)?|· \d(st|nd|rd|th)\+?|\d(st|nd|rd|th)\+?|\d+[smhdwy]( • .*)?|edited|.+ logo)$/i
+const SENTENCE_DATE = /^(?:[A-Z][a-z]+ \d{1,2}, \d{4}|[A-Z][a-z]+ \d{4}), (.+)$/
+const quote = (s: string, n = 160) => `“${s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s}”`
+
+function blocks(lines: string[], test: RegExp): string[][] {
+  const out: string[][] = []
+  lines.forEach((l, i) => {
+    if (!test.test(l)) return
+    let j = i + 1
+    while (j < lines.length && !HEADING.test(lines[j]) && !FOOTER.test(lines[j])) j++
+    out.push(lines.slice(i + 1, j).filter(x => !FILLER.test(x) && !NAV.has(x.toLowerCase())))
+  })
+  return out
+}
+
+/** Rapport notes from a copied LinkedIn page, as claim texts ("Engaged: …", "Follows: …", …). */
+export function linkedinRapport(text: string, name: string): string[] {
+  const all = String(text || '').split(/\r?\n/).map(clean).filter(Boolean)
+  const lines = all.filter((l, i) => l !== all[i - 1])
+  const end = lines.findIndex(l => FOOTER.test(l))
+  const page = end > 0 ? lines.slice(0, end) : lines
+  const first = (words(name)[0] || '').toLowerCase()
+  const out: string[] = []
+  const add = (s: string) => { if (!out.includes(s)) out.push(s) }
+
+  // Activity: "<them> commented on <someone>’s post" with their comment next to it.
+  for (const b of blocks(page, /^activity$/i)) {
+    const acts = /^(.+?) (commented on|replied to|reposted|liked|celebrated|supports|loves|finds .+ insightful|found .+ insightful) (.+?)(?: • .*)?$/i
+    b.forEach((l, i) => {
+      const m = acts.exec(l)
+      if (!m || (first && !m[1].toLowerCase().startsWith(first))) return
+      const target = m[3].replace(/[’']s (post|comment|article)$/i, '').replace(/^(this|a post|a comment)$/i, '').trim()
+      const near = [b[i - 1], b[i + 1]].find(x => x && !acts.test(x) && x.split(' ').length >= 3)
+      const verb = m[2].toLowerCase()
+      add(`Engaged: ${verb[0].toUpperCase() + verb.slice(1)}${target ? ` ${target}’s post` : ' a post'}${near && /comment|replied/i.test(verb) ? `: ${quote(near)}` : ''}`)
+    })
+    const own = b.findIndex(l => first && new RegExp(`^${first}.* (posted|shared) this`, 'i').test(l))
+    if (own >= 0 && b[own + 1]) add(`Engaged: Posted ${quote(b[own + 1])}`)
+  }
+  // Following / Interests: name, then headline (people) or follower count (companies).
+  for (const b of blocks(page, /^(following|interests)$/i)) {
+    for (let i = 0; i < b.length; i++) {
+      const who = b[i], what = b[i + 1]
+      if (!who || who.split(' ').length > 8) continue
+      if (what && what.split(' ').length > 2 && !HEADING.test(what)) { add(`Follows: ${who} (${what})`); i++ }
+      else add(`Follows: ${who}`)
+    }
+  }
+  for (const b of blocks(page, /^volunteering$/i)) {
+    b.forEach((l, i) => { if ((DATES.test(l) || /^\d{4}( [-–] (\d{4}|present))?/i.test(l)) && b[i - 2]) add(`Volunteering: ${b[i - 2]}, ${b[i - 1]}${b[i + 1] && !DATES.test(b[i + 1]) && b[i + 1].split(' ').length <= 3 ? ` (${b[i + 1]})` : ''}`) })
+  }
+  for (const b of blocks(page, /^causes$/i)) if (b[0]) add(`Causes: ${b[0].replace(/\s*•\s*/g, ', ')}`)
+  for (const b of blocks(page, /^languages$/i)) {
+    const langs: string[] = []
+    b.forEach((l, i) => { if (!/proficiency$/i.test(l)) langs.push(/proficiency$/i.test(b[i + 1] || '') ? `${l} (${b[i + 1].replace(/ proficiency$/i, '')})` : l) })
+    if (langs.length) add(`Languages: ${langs.slice(0, 8).join(', ')}`)
+  }
+  for (const b of blocks(page, /^honors & awards$/i)) b.forEach((l, i) => { if (/^issued by /i.test(b[i + 1] || '')) add(`Honor: ${l} (${b[i + 1].replace(/^issued by /i, '')})`) })
+  for (const b of blocks(page, /^recommendations$/i)) {
+    b.forEach((l, i) => { const m = SENTENCE_DATE.exec(l); if (m && b[i + 1]) add(`Recommendation: ${m[1]}: ${quote(b[i + 1], 220)}`) })
+  }
+  return out.slice(0, 20)
 }

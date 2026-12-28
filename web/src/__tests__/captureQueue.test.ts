@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { findConflicts, latestConflicts, sameOrg, sameTitle } from '../lib/captureConflicts'
-import { linkedinUrlIn, looksLikeProfileFor, pastedPart, profileFromClipboard } from '../lib/clipboardProfile'
+import { linkedinRapport, linkedinUrlIn, looksLikeProfileFor, pastedPart, profileFromClipboard } from '../lib/clipboardProfile'
 import { processCapture } from '../components/CaptureQueue'
 
 // A LinkedIn page copied with its links (markdown), for someone outside your network ("Dana K.").
@@ -50,7 +50,8 @@ describe('LinkedIn copies with links and short names', () => {
       ['CEO', 'Helix Bio', '2012-10', '2019-07'],
     ])
     expect(p.education.map(e => [e.institution, e.degree])).toEqual([['Harvard Business School', 'Master of Business Administration - MBA']])
-    expect(p.claims.join(' ')).not.toMatch(/Robin|commented|Great news/)
+    expect(p.claims.join(' ')).not.toMatch(/Robin/)
+    expect(p.claims).toContain('Engaged: Commented on Lee Park’s post: “Great news, congratulations!”')
   })
   it('takes the LinkedIn link only from their own name line', () => {
     expect(linkedinUrlIn(MD, 'Dana Kowalski')).toBe('https://www.linkedin.com/in/dana-k-123')
@@ -130,7 +131,73 @@ describe('background save of a queued capture', () => {
     expect(tablesWritten.has('contact_education')).toBe(true)
     const contactUpdate = writes.find(w => w.table === 'contacts' && w.op === 'update')
     expect(contactUpdate?.rows).toMatchObject({ profile_url: 'https://www.linkedin.com/in/dana-k-123' })
-    // Neither other people's names nor the raw copy end up in saved claims.
-    expect(JSON.stringify(writes.filter(w => w.table === 'contact_claims'))).not.toMatch(/Robin|Lee Park/)
+    // Sidebar people never end up in saved claims; their own comment does.
+    const claims = JSON.stringify(writes.filter(w => w.table === 'contact_claims'))
+    expect(claims).not.toMatch(/Robin/)
+    expect(claims).toMatch(/Engaged: Commented on Lee Park/)
+  })
+})
+
+const RAPPORT = `Dana Kowalski
+Chief Quality Officer at Acme Bio
+500+ connections
+Activity
+1,204 followers
+Posts
+Comments
+Dana Kowalski commented on Lee Park’s post
+Congratulations on the launch, a big step for patients!
+3 reactions
+Dana Kowalski reposted this
+Experience
+Chief Quality Officer
+Acme Bio · Full-time
+Jan 2021 - Present · 4 yrs
+Volunteering
+Mentor
+Women in Science Network
+Jan 2019 - Present · 6 yrs
+Education
+Recommendations
+Received
+Given
+Sam Ortiz
+· 2nd
+Director, Analytical R&D
+March 3, 2022, Sam worked with Dana on the same team
+Dana built our impurity profiling programme from scratch and led it calmly through two FDA inspections.
+Languages
+English
+Native or bilingual proficiency
+Polish
+Professional working proficiency
+Causes
+Science and Technology • Education
+Interests
+Top Voices
+Companies
+Pat Quinn
+Founder at Bluebird Labs
+12,400 followers
+Follow
+People you may know
+Chris Bell
+Engineer at Other Co
+LinkedIn Corporation © 2026`
+
+describe('rapport notes from LinkedIn', () => {
+  it('keeps comments, follows, volunteering, languages, causes and recommendations — not other people', () => {
+    const r = linkedinRapport(RAPPORT, 'Dana Kowalski')
+    expect([...r].sort()).toEqual([
+      'Engaged: Commented on Lee Park’s post: “Congratulations on the launch, a big step for patients!”',
+      'Engaged: Reposted a post',
+      'Volunteering: Mentor, Women in Science Network',
+      'Recommendation: Sam worked with Dana on the same team: “Dana built our impurity profiling programme from scratch and led it calmly through two FDA inspections.”',
+      'Languages: English (Native or bilingual), Polish (Professional working)',
+      'Causes: Science and Technology, Education',
+      'Follows: Pat Quinn (Founder at Bluebird Labs)',
+    ].sort())
+    expect(r.join(' ')).not.toMatch(/Chris Bell/)
+    expect(profileFromClipboard(RAPPORT, 'Dana Kowalski').claims).toEqual(expect.arrayContaining(r))
   })
 })
