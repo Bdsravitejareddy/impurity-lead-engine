@@ -156,9 +156,10 @@ function educationEntries(lines: string[]): ProfileEducation[] {
 }
 
 /** What a pasted piece of a profile is: a whole page, some sections, or just the About text. */
-export function pastedPart(text: string, name: string): 'PROFILE' | 'SECTIONS' | 'ABOUT' | 'OTHER_PERSON' | 'NOT_PROFILE' | 'NO_SECTIONS' {
+export function pastedPart(text: string, name: string): 'PROFILE' | 'SECTIONS' | 'ABOUT' | 'ACTIVITY' | 'OTHER_PERSON' | 'NOT_PROFILE' | 'NO_SECTIONS' {
   const verdict = looksLikeProfileFor(text, name)
   if (verdict === 'MATCH') return 'PROFILE'
+  if (isActivityPage(text, name)) return 'ACTIVITY'
   if (verdict === 'NO_SECTIONS') return 'NO_SECTIONS'
   const fullPage = isLinkedInPage(text)
   if (verdict === 'OTHER_PERSON') return fullPage ? 'OTHER_PERSON' : 'SECTIONS'
@@ -261,7 +262,7 @@ export function linkedinUrlIn(text: string, name: string): string | null {
 // recommendations. Stored as written (quoted); nothing is inferred from it.
 
 const HEADING = /^(about|activity|featured|experience|education|licenses & certifications|skills|publications|patents|projects|honors & awards|volunteering|courses|top skills|following|interests|recommendations|causes|languages|people similar to .*|people also viewed|people you may know|more profiles for you|explore premium profiles|you might like|pages for you|connect with more people)$/i
-const FILLER = /^(-{2,}|[*•·\-]|follow|following|connect|message|show all.*|see more|…see more|posts|comments|images|videos|documents|articles|newsletters|events|top voices|companies|groups|schools|received|given|\d[\d,]* (followers?|members?)|\d+ reactions?\d*|\d+( comments?| reposts?)?|· \d(st|nd|rd|th)\+?|\d(st|nd|rd|th)\+?|\d+[smhdwy]( • .*)?|edited|.+ logo)$/i
+const FILLER = /^(-{2,}|[*•·\-]|follow|following|connect|message|show all.*|see more|…see more|posts|comments|images|videos|documents|articles|newsletters|events|top voices|companies|groups|schools|received|given|\d[\d,]* (followers?|members?)|\d+ reactions?\d*|\d+( comments?| reposts?)?|· \d(st|nd|rd|th)\+?|\d(st|nd|rd|th)\+?|\d+[smhdwy]( •.*)?|edited|.+ logo|like|reply|repost|send|…more|\.\.\.more|feed post( number)? \d+|load more comments|see translation)$/i
 const SENTENCE_DATE = /^(?:[A-Z][a-z]+ \d{1,2}, \d{4}|[A-Z][a-z]+ \d{4}), (.+)$/
 const quote = (s: string, n = 160) => `“${s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s}”`
 
@@ -283,6 +284,8 @@ export function linkedinRapport(text: string, name: string): string[] {
   const end = lines.findIndex(l => FOOTER.test(l))
   const page = end > 0 ? lines.slice(0, end) : lines
   const first = (words(name)[0] || '').toLowerCase()
+  const ws = words(name), shortName = ws.length > 1 ? `${ws[0]} ${ws[ws.length - 1][0]}.` : ''
+  const isSelf = (x: string) => { const l = x.toLowerCase(); return Boolean(ws.length) && (l === ws.join(' ') || l === shortName || (l.startsWith(ws.join(' ')) && l.split(' ').length <= ws.length + 3 && !/ (commented|reposted|replied|liked|posted)/.test(l))) }
   const out: string[] = []
   const add = (s: string) => { if (!out.includes(s)) out.push(s) }
 
@@ -293,7 +296,12 @@ export function linkedinRapport(text: string, name: string): string[] {
       const m = acts.exec(l)
       if (!m || (first && !m[1].toLowerCase().startsWith(first))) return
       const target = m[3].replace(/[’']s (post|comment|article)$/i, '').replace(/^(this|a post|a comment)$/i, '').trim()
-      const near = [b[i - 1], b[i + 1]].find(x => x && !acts.test(x) && x.split(' ').length >= 3)
+      // Activity page: the post is shown first, then their own name, headline and comment.
+      const next = b.findIndex((x, k) => k > i && acts.test(x))
+      const self = b.findIndex((x, k) => k > i && (next < 0 || k < next) && isSelf(x))
+      const own = self > 0 ? b.slice(self + 2, next < 0 ? undefined : next).find(x => x.split(' ').length >= 2) : undefined
+      // Profile page: the comment sits right next to the "commented on" line.
+      const near = own || [b[i - 1], b[i + 1]].find(x => x && !acts.test(x) && x.split(' ').length >= 3)
       const verb = m[2].toLowerCase()
       add(`Engaged: ${verb[0].toUpperCase() + verb.slice(1)}${target ? ` ${target}’s post` : ' a post'}${near && /comment|replied/i.test(verb) ? `: ${quote(near)}` : ''}`)
     })
@@ -323,4 +331,31 @@ export function linkedinRapport(text: string, name: string): string[] {
     b.forEach((l, i) => { const m = SENTENCE_DATE.exec(l); if (m && b[i + 1]) add(`Recommendation: ${m[1]}: ${quote(b[i + 1], 220)}`) })
   }
   return out.slice(0, 20)
+}
+
+// ---------- A LinkedIn activity page ("Show all" under Activity) ----------
+const ACT_LINE = (first: string) => new RegExp(`^${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b.*\\b(commented on|replied to|reposted|posted this|shared this|liked|celebrated|supports|loves|finds .+ insightful|found .+ insightful)\\b`, 'i')
+
+/** Their LinkedIn activity page: a LinkedIn page with their own comments, reposts or posts, and no Experience. */
+export function isActivityPage(text: string, name: string): boolean {
+  const t = String(text || '')
+  const parts = words(name)
+  if (parts.length < 2 || /(^|\n)\s*Experience\s*(\r?\n|$)/.test(t)) return false
+  const lines = t.split(/\r?\n/).map(clean)
+  // The activity page is headed "All activity" (or "<name>'s activity"); a profile page that hasn't
+  // loaded Experience yet has an "Activity" section instead and must be copied again, not saved as activity.
+  const heading = lines.some(l => /^(all activity|.{1,60}[’']s activity)$/i.test(l))
+  const profileSection = lines.some(l => /^activity$/i.test(l)) && lines.some(l => /^(\d[\d,]*\+? )?connections$/i.test(l))
+  if (!heading || profileSection) return false
+  const act = ACT_LINE(parts[0])
+  const top = t.slice(0, 6000).toLowerCase()
+  const last = parts[parts.length - 1]
+  const named = top.includes(last) || new RegExp(`\\b${parts[0]}\\s+${last[0]}\\.`, 'i').test(top)
+  return named && lines.some(l => act.test(l))
+}
+
+/** Rapport notes from their activity page: what they commented on, reposted or posted. Nothing else is kept. */
+export function activityFromClipboard(text: string, name: string): ProfileExtraction {
+  const notes = linkedinRapport(`Activity\n${String(text || '').split(/\r?\n/).filter(l => !/^\s*activity\s*$/i.test(clean(l))).join('\n')}`, name).filter(n => n.startsWith('Engaged:'))
+  return { claims: notes, about: '', currentTitle: '', headline: '', currentCompany: '', location: '', skills: [], certifications: [], activities: [], positions: [], education: [], themes: [], keywords: [], works: [] }
 }

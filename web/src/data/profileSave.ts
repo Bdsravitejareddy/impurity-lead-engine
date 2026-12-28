@@ -33,6 +33,8 @@ export async function saveSuppliedProfile(db: any, contact: any, payload: any, c
     const rows=normalizeProfileRows(profile,contact.id,sourceId,safeDate)
     if(!sameSource){
       if(rows.claims.length) await write('Save profile claims',await db.from('contact_claims').insert(rows.claims))
+      // Facts-only saves (LinkedIn activity) never feed persona, problems or JTBD: the page is mostly other people's posts.
+      if(!payload.factsOnly){
       const persona=inferProfilePersona(profile,contact.id,sourceId)
       if(persona.length) await write('Save persona hypotheses',await db.from('contact_claims').insert(persona))
       const problems=inferProfileProblems(profile,contact.id,sourceId)
@@ -58,6 +60,7 @@ export async function saveSuppliedProfile(db: any, contact: any, payload: any, c
         if(!sourceIds.includes(sourceId)||existing.basis!=='ROLE_ONTOLOGY_V1 + SUPPLIED_PROFILE_CONTEXT') await write('Update inferred JTBD provenance',await db.from('contact_jtbd').update({basis:row.basis,evidence:row.evidence,confidence:row.confidence,provenance:row.provenance,svak_mapping:row.svak_mapping,discovery_question:row.discovery_question,source_ids:[...new Set([...sourceIds,sourceId])] }).eq('id',existing.id))
       }
       if(newJtbd.length) await write('Save inferred JTBD',await db.from('contact_jtbd').insert(newJtbd))
+      }
     }
     const updates:any={}
     if(payload.name && payload.name!==contact.name) updates.display_name=payload.name

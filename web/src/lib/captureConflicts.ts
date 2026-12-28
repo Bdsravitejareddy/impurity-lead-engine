@@ -81,6 +81,7 @@ export function sourceName(url?: string | null): string {
   const u = String(url || '')
   if (!u) return 'saved'
   if (u.includes('#bio')) return 'pasted bio'
+  if (u.includes('#activity')) return 'pasted LinkedIn activity'
   if (u.includes('#about')) return 'pasted About text'
   if (u.includes('#sections')) return 'pasted LinkedIn section'
   if (/linkedin\.com|manual:\/\//.test(u)) return 'pasted LinkedIn profile'

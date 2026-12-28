@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { findConflicts, latestConflicts, sameOrg, sameTitle } from '../lib/captureConflicts'
-import { linkedinRapport, linkedinUrlIn, looksLikeProfileFor, pastedPart, profileFromClipboard } from '../lib/clipboardProfile'
+import { activityFromClipboard, isActivityPage, linkedinRapport, linkedinUrlIn, looksLikeProfileFor, pastedPart, profileFromClipboard } from '../lib/clipboardProfile'
 import { processCapture } from '../components/CaptureQueue'
 
 // A LinkedIn page copied with its links (markdown), for someone outside your network ("Dana K.").
@@ -199,5 +199,65 @@ describe('rapport notes from LinkedIn', () => {
     ].sort())
     expect(r.join(' ')).not.toMatch(/Chris Bell/)
     expect(profileFromClipboard(RAPPORT, 'Dana Kowalski').claims).toEqual(expect.arrayContaining(r))
+  })
+})
+
+// Their "Show all" activity page, copied with links: other people's posts, then their own comment.
+const ACTIVITY = `0 notifications
+* Home
+* [Network](https://www.linkedin.com/mynetwork)
+[Dana K.](https://www.linkedin.com/in/dana-k-123/)
+Chief Quality Officer at Acme Bio
+All activity
+Posts
+Comments
+Videos
+* [Feed post number 1](https://www.linkedin.com/feed/update/1/)
+[Dana K. commented on Lee Park’s post](https://www.linkedin.com/feed/update/1/)
+[Lee Park](https://www.linkedin.com/in/lee-park/)
+· 3rd
+VP Quality at Beta Pharma
+2w •
+Proud of the team for finishing our nitrosamine risk assessment across 40 products this quarter.
+…more
+12 reactions
+[Dana K.](https://www.linkedin.com/in/dana-k-123/)
+Chief Quality Officer at Acme Bio
+1w
+Great milestone, congratulations to the whole team!
+Like
+Reply
+* [Feed post number 2](https://www.linkedin.com/feed/update/2/)
+Dana K. reposted this
+Robin Grey
+Founder at Bluebird Labs
+3w •
+We are hiring two analytical chemists in Hyderabad.
+Status is online
+You are on the messaging overlay. Press enter to open the list of conversations.`
+
+describe('LinkedIn activity page', () => {
+  it('is recognised, and keeps only their own comments and reposts', () => {
+    expect(isActivityPage(ACTIVITY, 'Dana Kowalski')).toBe(true)
+    expect(pastedPart(ACTIVITY, 'Dana Kowalski')).toBe('ACTIVITY')
+    expect(isActivityPage(ACTIVITY, 'Lee Park')).toBe(false)
+    expect(isActivityPage(MD, 'Dana Kowalski')).toBe(false)   // a full profile is still a profile
+    const p = activityFromClipboard(ACTIVITY, 'Dana Kowalski')
+    expect(p.claims).toEqual([
+      'Engaged: Commented on Lee Park’s post: “Great milestone, congratulations to the whole team!”',
+      'Engaged: Reposted a post',
+    ])
+    expect(p.positions).toEqual([])
+    expect(JSON.stringify(p)).not.toMatch(/nitrosamine|hiring|Robin/)
+  })
+  it('saves facts only: no persona, problems or JTBD from other people’s posts', async () => {
+    const { db, writes } = fakeDb({ contacts: [{ id: 'c1', display_name: 'Dana Kowalski', title: 'Chief Quality Officer', company_id: null, profile_url: 'https://www.linkedin.com/in/dana-k-123' }], contact_sources: [], contact_positions: [], contact_education: [], contact_jtbd: [] })
+    const r = await processCapture(db, { id: 'q2', contact_id: 'c1', part: 'ACTIVITY', raw_text: ACTIVITY, source_url: 'https://www.linkedin.com/in/dana-k-123#activity', attempts: 1 })
+    expect(r.roles).toBe(0)
+    const claims = writes.filter(w => w.table === 'contact_claims').flatMap(w => w.rows).map((c: any) => c.claim_text)
+    expect(claims).toEqual(['Engaged: Commented on Lee Park’s post: “Great milestone, congratulations to the whole team!”', 'Engaged: Reposted a post'])
+    expect(writes.some(w => ['contact_problems', 'contact_jtbd', 'contact_positions'].includes(w.table))).toBe(false)
+    const source = writes.find(w => w.table === 'contact_sources')
+    expect(JSON.stringify(source?.rows)).not.toMatch(/nitrosamine|hiring/)
   })
 })
