@@ -686,3 +686,4 @@ a.brief-name:hover{color:var(--violet)}
 .conflict-row { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr 2fr; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(0,0,0,.06); align-items: start; }
 .conflict-row .statusbadge { margin-right: 6px; }
 @media (max-width: 760px) { .conflict-row { grid-template-columns: 1fr; gap: 4px; } }
+.close-note{margin:0 0 12px;padding:8px 12px;border-radius:10px;background:rgba(124,92,255,.08);font-size:13px}

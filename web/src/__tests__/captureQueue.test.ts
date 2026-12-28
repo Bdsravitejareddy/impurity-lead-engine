@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findConflicts, latestConflicts, sameOrg, sameTitle } from '../lib/captureConflicts'
 import { activityFromClipboard, isActivityPage, linkedinRapport, linkedinUrlIn, looksLikeProfileFor, pastedPart, profileFromClipboard } from '../lib/clipboardProfile'
-import { processCapture } from '../components/CaptureQueue'
+import { processCapture, UnreadableCapture } from '../components/CaptureQueue'
 
 // A LinkedIn page copied with its links (markdown), for someone outside your network ("Dana K.").
 const MD = `0 notifications
@@ -259,5 +259,24 @@ describe('LinkedIn activity page', () => {
     expect(writes.some(w => ['contact_problems', 'contact_jtbd', 'contact_positions'].includes(w.table))).toBe(false)
     const source = writes.find(w => w.table === 'contact_sources')
     expect(JSON.stringify(source?.rows)).not.toMatch(/nitrosamine|hiring/)
+  })
+})
+
+describe('copies that start with LinkedIn overlay text', () => {
+  const OVERLAY = 'You are on the messaging overlay. Press enter to open the list of conversations.\nCompose message\nAccessibility\n'
+  it('still reads roles and education when the messaging overlay comes first', () => {
+    const p = profileFromClipboard(OVERLAY + MD, 'Dana Kowalski')
+    expect(p.positions.length).toBe(3)
+    expect(p.education.length).toBe(1)
+    expect(linkedinRapport(OVERLAY + MD, 'Dana Kowalski').join('\n')).toMatch(/Engaged: Commented on Lee Park/)
+  })
+  it('a copy that gives nothing fails without touching what is saved', async () => {
+    const { db, writes } = fakeDb({
+      contacts: [{ id: 'c1', display_name: 'Dana Kowalski', title: 'Head of Quality', company_id: null, profile_url: null }],
+      contact_sources: [], contact_positions: [], contact_education: [],
+    })
+    const junk = 'Dana Kowalski\n0 notifications\nExperience\nEducation\n477 connections\n' + 'Home\n'.repeat(60)
+    await expect(processCapture(db, { id: 'q3', contact_id: 'c1', part: 'PROFILE', raw_text: junk, source_url: null, attempts: 1 })).rejects.toBeInstanceOf(UnreadableCapture)
+    expect(writes.length).toBe(0)
   })
 })
