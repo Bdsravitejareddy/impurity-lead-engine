@@ -1,4 +1,5 @@
 import { isOffTarget } from './integrity'
+import { closeScore } from '../lib/closeMatch'
 export type CompanyOpportunityGroup = {
   companyId: string
   company: any
@@ -118,11 +119,16 @@ export function newestLeads(leads: any[], limit = 15): any[] {
     .slice(0, limit)
 }
 
-export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[], options: { query?: string; priority?: string; readiness?: string; newWithin?: number; region?: string; now?: number } = {}) {
+/** The words a close-match search looks at for one lead: company, molecule and contacts. */
+const leadSearchText = (lead: any, group: any) => [group.company?.company, lead.account?.company, lead.opportunity?.molecule, lead.opportunity?.molecule_name,
+  ...(lead.contacts || []).flatMap((c: any) => [c?.name, c?.display_name, c?.title])].filter(Boolean).join(' ')
+
+/** close: match typos ("sun pharam") instead of exact text; used when the exact search finds nothing. */
+export function filterCompanyOpportunityGroups(groups: CompanyOpportunityGroup[], options: { query?: string; priority?: string; readiness?: string; newWithin?: number; region?: string; now?: number; close?: boolean } = {}) {
   const query = String(options.query || '').trim().toLowerCase()
   return groups.map((group) => {
     const opportunities = group.opportunities.filter((lead) => {
-      const matchesQuery = !query || JSON.stringify(lead).toLowerCase().includes(query) || String(group.company?.company || '').toLowerCase().includes(query)
+      const matchesQuery = !query || (options.close ? closeScore(query, leadSearchText(lead, group)) !== null : JSON.stringify(lead).toLowerCase().includes(query) || String(group.company?.company || '').toLowerCase().includes(query))
       const matchesPriority = !options.priority || lead.opportunity?.priority === options.priority
       const matchesReadiness = !options.readiness || options.readiness === ((lead.contacts || []).length ? 'ready' : 'research')
       const matchesNew = !options.newWithin || isNewLead(lead, options.newWithin, options.now)

@@ -69,12 +69,19 @@ function experienceRoles(lines: string[]): Role[] {
 /** Clean LinkedIn page text: no menus, no repeated lines, no sidebar, name first,
  *  and each role written as Company / Title / Dates so the profile parser reads it right. */
 export function cleanLinkedInCopy(text: string, name = ''): string {
-  const lines = String(text || '').split(/\r?\n/).map(clean).filter(Boolean)
+  const all = String(text || '').split(/\r?\n/).map(clean).filter(Boolean)
+  const parts = words(name)
+  const short = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : ''
+  const isName = (l: string) => parts.length > 0 && (parts.every(w => l.toLowerCase().includes(w)) || (Boolean(short) && l.toLowerCase().startsWith(short)))
+  // Start at their name: the messaging overlay or footer links can come first in the copy,
+  // and reading stops at the footer, so starting earlier would keep nothing.
+  const first = all.findIndex(isName)
+  const lines = first > 0 ? all.slice(first) : all
   const kept: string[] = []
   let dropping = false
   for (const line of lines) {
     if (kept.length && kept[kept.length - 1] === line) continue      // LinkedIn repeats each line for screen readers
-    if (FOOTER.test(line)) break
+    if (FOOTER.test(line) && kept.length) break
     if (TAIL.test(line) && kept.some(l => /^experience$/i.test(l))) break
     if (SECTIONS.test(line)) dropping = DROPPED.test(line)
     else if (SIDEBAR.test(line)) dropping = true
@@ -82,8 +89,6 @@ export function cleanLinkedInCopy(text: string, name = ''): string {
     if (NAV.has(line.toLowerCase()) || NOISE.test(line)) continue
     kept.push(line)
   }
-  const parts = words(name)
-  const short = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : ''
   const at = parts.length ? kept.findIndex(l => parts.every(w => l.toLowerCase().includes(w)) || (short && l.toLowerCase() === short)) : -1
   const body = at > 0 ? kept.slice(at) : kept
   const start = body.findIndex(l => /^experience$/i.test(l))
@@ -280,11 +285,14 @@ function blocks(lines: string[], test: RegExp): string[][] {
 /** Rapport notes from a copied LinkedIn page, as claim texts ("Engaged: …", "Follows: …", …). */
 export function linkedinRapport(text: string, name: string): string[] {
   const all = String(text || '').split(/\r?\n/).map(clean).filter(Boolean)
-  const lines = all.filter((l, i) => l !== all[i - 1])
-  const end = lines.findIndex(l => FOOTER.test(l))
-  const page = end > 0 ? lines.slice(0, end) : lines
+  const deduped = all.filter((l, i) => l !== all[i - 1])
   const first = (words(name)[0] || '').toLowerCase()
   const ws = words(name), shortName = ws.length > 1 ? `${ws[0]} ${ws[ws.length - 1][0]}.` : ''
+  // Up to the footer; when footer text (the messaging overlay) comes before their name, start at the name.
+  const from = deduped.findIndex(l => { const x = l.toLowerCase(); return ws.length > 0 && (ws.every(w => x.includes(w)) || (Boolean(shortName) && x.startsWith(shortName))) })
+  const lines = from > 0 && deduped.slice(0, from).some(l => FOOTER.test(l)) ? deduped.slice(from) : deduped
+  const end = lines.findIndex(l => FOOTER.test(l))
+  const page = end > 0 ? lines.slice(0, end) : lines
   const isSelf = (x: string) => { const l = x.toLowerCase(); return Boolean(ws.length) && (l === ws.join(' ') || l === shortName || (l.startsWith(ws.join(' ')) && l.split(' ').length <= ws.length + 3 && !/ (commented|reposted|replied|liked|posted)/.test(l))) }
   const out: string[] = []
   const add = (s: string) => { if (!out.includes(s)) out.push(s) }

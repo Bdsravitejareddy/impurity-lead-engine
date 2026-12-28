@@ -11,6 +11,9 @@ import { saveSuppliedProfile } from '../data/profileSave'
 export const CAPTURE_QUEUED = 'capture-queued'
 export const CAPTURE_UPDATE = 'capture-update'
 
+/** A paste that gave nothing to save. Not retried, and nothing already saved is touched. */
+export class UnreadableCapture extends Error {}
+
 export async function processCapture(db: any, row: any) {
   const contactRes = await db.from('contacts').select('*').eq('id', row.contact_id).single()
   if (contactRes.error || !contactRes.data) throw new Error('Contact not found')
@@ -20,6 +23,13 @@ export async function processCapture(db: any, row: any) {
   const name = c.display_name || ''
   const text = String(row.raw_text || '')
   const profile = row.part === 'ABOUT' ? profileFromBio(text, name, company) : row.part === 'ACTIVITY' ? activityFromClipboard(text, name) : profileFromClipboard(text, name)
+  // Never let an unreadable copy replace what is saved (a whole profile supersedes earlier pastes).
+  const nothingCore = !profile.positions.length && !profile.education.length && !profile.about
+  const empty = row.part === 'PROFILE' ? nothingCore : row.part === 'SECTIONS' ? nothingCore && !profile.claims.length && !(profile.skills || []).length : !profile.claims.length
+  if (empty) throw new UnreadableCapture(row.part === 'ACTIVITY'
+    ? `No comments, reposts or posts by ${name} were found in that copy, so nothing was saved.`
+    : row.part === 'ABOUT' ? `Nothing about ${name} could be read from that text, so nothing was saved.`
+    : `No roles, education or About could be read from that copy of ${name}'s page, so nothing was changed. Scroll to the bottom of their profile, then ⌘A, ⌘C and paste again.`)
   const url = row.source_url || c.profile_url || `manual://${c.id}/profile`
   // What is already saved (from other sources) to compare against.
   const [srcs, pos, edu] = await Promise.all([
@@ -77,7 +87,7 @@ export function CaptureQueue({ db, enabled, onSaved }: { db: any; enabled: boole
           } catch (e) {
             const message = (e instanceof Error ? e.message : 'Could not save the copied profile.').slice(0, 500)
             // Try again later (up to 3 times); after that the copied text is dropped.
-            const patch = row.attempts >= 3 ? { status: 'FAILED', error: message, raw_text: null } : { status: 'QUEUED', error: message }
+            const patch = row.attempts >= 3 || e instanceof UnreadableCapture ? { status: 'FAILED', error: message, raw_text: null } : { status: 'QUEUED', error: message }
             await db.from('clipboard_captures').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', row.id)
             emit({ ...row, ...patch })
           }

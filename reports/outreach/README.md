@@ -1,5 +1,5 @@
 # Outreach report
 
-_Updated 2026-12-27 09:30 UTC. Times are the recipient's local time._
+_Updated 2026-12-28 10:27 UTC. Times are the recipient's local time._
 
 No sends logged yet. Log each send with **I sent it** in the dashboard's Send queue, and each reply with **Replied** / **No reply**.
