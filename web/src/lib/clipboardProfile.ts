@@ -95,7 +95,9 @@ export function cleanLinkedInCopy(text: string, name = ''): string {
   if (start < 0) return body.join('\n')
   let end = body.findIndex((l, j) => j > start && SECTIONS.test(l))
   if (end < 0) end = body.length
-  const roles = experienceRoles(body.slice(start + 1, end))
+  // LinkedIn can list the same role twice (screen-reader copies, "Show all" pages): keep each once.
+  const seenRoles = new Set<string>()
+  const roles = experienceRoles(body.slice(start + 1, end)).filter(r => { const k = [r.title, r.company, r.dates.replace(/\s·\s.*$/, '')].join('|').toLowerCase(); if (seenRoles.has(k)) return false; seenRoles.add(k); return true })
   const blocks = roles.map(r => [r.company, r.title, r.dates.replace(/\s·\s.*$/, ''), r.place].filter(Boolean).join('\n'))
   return [...body.slice(0, start + 1), '', blocks.join('\n\n'), '', ...body.slice(end)].join('\n')
 }
