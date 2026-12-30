@@ -36,10 +36,13 @@ describe('links, filters and LinkedIn length', () => {
     expect(sourceLink('https://clinicaltrials.gov/study/NCT1')).toBe('https://clinicaltrials.gov/study/NCT1')
   })
 
-  it('keeps LinkedIn messages and notes within 300 characters', async () => {
+  it('keeps connection notes within 300 characters and messages short', async () => {
     const { discoveryMessage, connectionNote } = await import('../lib/linkedin')
-    for (const molecule of [null, 'Metformin hydrochloride', 'Sitagliptin and metformin hydrochloride extended-release tablets for oral use'])
-      expect(discoveryMessage({ name: 'Devesh Bhardwaj', molecule }).length).toBeLessThanOrEqual(300)
+    for (const molecule of [null, 'Metformin hydrochloride', 'Sitagliptin and metformin hydrochloride extended-release tablets for oral use']) {
+      const m = discoveryMessage({ name: 'Devesh Bhardwaj', molecule, company: 'Mankind Pharma', title: 'Head of Analytical Research and Development', sender: 'Ravi' })
+      expect(m.length).toBeLessThanOrEqual(1000)
+      expect(m.split(/\s+/).length).toBeLessThanOrEqual(150)
+    }
     expect(connectionNote({ name: 'Devesh Bhardwaj', molecule: 'metformin' }).length).toBeLessThanOrEqual(300)
   })
 

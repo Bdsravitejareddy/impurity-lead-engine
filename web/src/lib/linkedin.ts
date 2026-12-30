@@ -88,9 +88,9 @@ export function linkedinLink(name: string, company?: string | null, profileUrl?:
   return { url: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}`, kind: 'search' }
 }
 
-/** House format for every outreach message. */
+/** House format for every outreach message: "Hi <first>," / "Hope you're doing well." … "Thanks,". */
 export const LINKEDIN_MAX = 300
-const wrap = (first: string, middle: string) => `Hi ${first},\nHope you're doing well.\n${middle}\nBest Regards,`
+const wrap = (first: string, middle: string) => `Hi ${first},\nHope you're doing well.\n${middle}\nThanks,`
 
 /** A connection note under LinkedIn's 200-character limit for free accounts.
  *  A conversation, not a pitch: it never names SVAK. */
@@ -105,11 +105,35 @@ export function connectionNote(p: { name: string; molecule?: string | null; pape
   return options.find(note => note && note.length <= 200) || options[options.length - 1]
 }
 
-/** The first message once they accept, 300 characters or fewer: open questions
- *  about how they source standards. No pitch and no company name. */
-export function discoveryMessage(p: { name: string; molecule?: string | null }): string {
+// What to be curious about, by the kind of role: the topic to learn about and one open question.
+const ROLE_TOPICS: [RegExp, string, string][] = [
+  [/toxicolog|safety assess|nonclinical|preclinical/i, 'impurity qualification in toxicology', 'when a new impurity needs qualifying, how does your team get enough well-characterised material to test?'],
+  [/regulatory|\bcmc\b|\bra\b|dossier|submission/i, 'impurity control in regulatory filings', 'when a filing needs impurity data quickly, how does your team get the standards it needs?'],
+  [/procure|sourcing|purchas|supply chain|buyer/i, 'how impurity standards get sourced', 'what usually slows down getting a new impurity standard: lead time, data or price?'],
+  [/quality|\bqc\b|\bqa\b|analytical|\bard\b|method|laboratory|lab head/i, 'impurity analysis in QC', "when you need a standard that isn't in a pharmacopoeia, where does your team turn?"],
+  [/process|chemist|synthesis|formulation|r&d|research|development|discovery/i, 'impurity profiling in development', 'when an unknown impurity shows up, how does your team get it identified and made?'],
+]
+
+/** The first message once they accept: thanks for connecting, who you are, one thing about
+ *  them, a curious question, and a short call ask. Personal, not a pitch: it never names SVAK.
+ *  sender: the first name to sign with (the signed-in team member). */
+export function discoveryMessage(p: { name: string; title?: string | null; company?: string | null; molecule?: string | null; paper?: string | null; sender?: string | null }): string {
   const first = cleanName(p.name).split(/\s+/)[0] || 'there'
-  const body = (on: string) => wrap(first, `Thanks for connecting. Where does your team${on} get impurity standards, intermediates, building blocks (USP/EP, catalogue, custom, in-house), and what's hardest: lead time, data or price?`)
-  const options = [p.molecule ? body(` on ${p.molecule}`) : '', body('')]
-  return options.find(m => m && m.length <= LINKEDIN_MAX) || body('').slice(0, LINKEDIN_MAX)
+  const sender = (p.sender || '').trim()
+  const role = String(p.title || '').trim()
+  const match = ROLE_TOPICS.find(([re]) => re.test(role))
+  const topic = match?.[1] || 'how teams handle impurity analysis'
+  const question = match?.[2] || "where does your team get impurity standards today, and what's the hardest part?"
+  const company = String(p.company || '').trim()
+  const hook = p.paper ? `I came across your work on ${p.paper}, and I'm curious: ${question}`
+    : role && role.length <= 70 && company ? `Given your role as ${role} at ${company}, I'm curious: ${question}`
+    : p.molecule && company ? `I noticed ${company}'s work on ${p.molecule}, and I'm curious: ${question}`
+    : `I'm curious: ${question}`
+  return [
+    `Hi ${first},`, "Hope you're doing well.", '',
+    `Thank you for connecting. ${sender ? `I'm ${sender}, and I'm` : "I'm"} building a product focused on impurity sourcing (R&D-backed). ${hook.charAt(0).toUpperCase() + hook.slice(1)}`, '',
+    `Would you be open to a quick 10–15 minute chat? I'd love your thoughts on what I'm building and to learn more about ${topic}.`, '',
+    'Let me know what time works for you. Looking forward to it.', '',
+    sender ? `Thanks,\n${sender}` : 'Thanks,',
+  ].join('\n')
 }
