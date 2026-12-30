@@ -5,7 +5,7 @@
 //     published work on it;
 //   - public sources (via findBuyers): authors of impurity papers on the
 //     molecule, at companies that hold FDA approvals or sell it in the US.
-import { companyKey, findBuyers, type BuyerCompany } from './compoundFinder'
+import { companyKey, findBuyers, findBuyersFor, type BuyerCompany, type BuyerSearch } from './compoundFinder'
 
 export type ResearchQuery = { raw: string; parent: string; impurity: boolean }
 export type ResearchPerson = {
@@ -140,9 +140,16 @@ export function mergePeople(own: ResearchPerson[], found: ResearchPerson[], q?: 
   return merged.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
 }
 
-export async function research(input: string, contacts: any[], search: (name: string) => Promise<BuyerCompany[]> = findBuyers): Promise<ResearchResult> {
+export async function research(input: string, contacts: any[], search: (name: string) => Promise<BuyerCompany[]> = findBuyers,
+  resolveFor: ((name: string) => Promise<BuyerSearch>) | null = findBuyersFor): Promise<ResearchResult> {
   const query = parseQuery(input)
-  const companies = await search(query.parent).catch(() => [] as BuyerCompany[])
+  let companies = await search(query.parent).catch(() => [] as BuyerCompany[])
+  // A chemical name, reagent or salt matches no drug: find the drug it is an impurity of (via PubChem).
+  if (resolveFor && !companies.some(c => c.reasons.some(r => r.kind !== 'publication'))) {
+    const found = await resolveFor(query.raw).catch(() => null)
+    const parent = found?.resolution?.parents?.[0]?.drug
+    if (found && parent) { query.parent = parent; query.impurity = true; companies = found.companies }
+  }
   const people = mergePeople(fromContacts(contacts, query), fromPublic(companies, query), query)
   const named = new Set(people.map(p => companyKey(p.company)))
   const companiesWithoutPeople = companies
