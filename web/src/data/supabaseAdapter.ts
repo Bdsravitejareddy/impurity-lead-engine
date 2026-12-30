@@ -45,13 +45,16 @@ export function paged(build: (signal: AbortSignal) => any, orderKeys: string[] =
 const SIGNAL_COLUMNS = 'id,company_id,molecule_id,source_type,signal_type,source_url,source_record_id,evidence_text,event_date,confidence,base_weight,fingerprint'
 const chunk = <T,>(items: T[], size: number) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size))
 
-/** Signals of the opportunity company + molecule pairs. Read through the dashboard_signals()
+/** Signals of the opportunity company + molecule pairs, through the dashboard_signals()
  *  database function: listing every id in the URL grew past the API gateway's length limit
- *  (~18k characters with 228 companies) and the request was refused. Until that function
- *  exists, the ids are sent in small batches instead. */
-export function signalsForOpportunities(companyIds: string[], moleculeIds: string[]): QueryBuilder {
-  const viaFunction = paged(signal => supabase!.rpc('dashboard_signals').select(SIGNAL_COLUMNS).order('event_date', { ascending: false }).abortSignal(signal))
-  const viaBatches: QueryBuilder = async signal => {
+ *  (~18k characters with 228 companies) and the request was refused. It needs no ids, so it
+ *  starts with the first reads. */
+export const signalsViaFunction = (): QueryBuilder => paged(signal => supabase!.rpc('dashboard_signals').select(SIGNAL_COLUMNS).order('event_date', { ascending: false }).abortSignal(signal))
+
+/** Fallback when the function is unavailable: the ids sent in small batches. */
+export function signalsViaBatches(companyIds: string[], moleculeIds: string[]): QueryBuilder {
+  return async signal => {
+    if (!companyIds.length || !moleculeIds.length) return { data: [], error: null }
     const parts = await Promise.all(chunk(companyIds, 40).flatMap(cs => chunk(moleculeIds, 80).map(ms =>
       paged(sig => supabase!.from('signals').select(SIGNAL_COLUMNS).in('company_id', cs).in('molecule_id', ms).order('event_date', { ascending: false }).abortSignal(sig))(signal))))
     const failed = parts.find(p => p.error)
@@ -60,13 +63,6 @@ export function signalsForOpportunities(companyIds: string[], moleculeIds: strin
     const rows = parts.flatMap(p => p.data ?? []).filter((r: any) => !seen.has(r.id) && seen.add(r.id))
     rows.sort((a: any, b: any) => String(b.event_date || '').localeCompare(String(a.event_date || '')))
     return { data: rows, error: null }
-  }
-  return async signal => {
-    const result = await viaFunction(signal)
-    if (!result.error) return result
-    // PGRST202: the function isn't there yet (before its migration runs).
-    if (String(result.error?.code) === 'PGRST202' || /dashboard_signals/.test(String(result.error?.message || ''))) return viaBatches(signal)
-    return result
   }
 }
 
@@ -100,40 +96,11 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
   const secondaryTimeoutMs = Math.min(timeoutMs, SECONDARY_QUERY_TIMEOUT_MS)
   const contactIntelligenceTimeoutMs = Math.min(timeoutMs, CONTACT_INTELLIGENCE_QUERY_TIMEOUT_MS)
   const diagnostics: string[] = []
-  // These reads are required to render the live opportunity/contact model.
-  // Every request receives an AbortSignal and has a hard deadline.
-  // Soft merges are read alongside: after duplicate companies are merged, an
-  // opportunity can sit on the kept row while its signals sit on a merged twin,
-  // so the signals read below needs them. Optional so the dashboard keeps
-  // working before the soft-merge migration.
-  const [opportunities, allOpportunities, signalTotal, contacts, companies, moleculeTotal, companyMerges] = await Promise.all([
-    runCoreQuery('opportunities', paged(signal => supabase!.from('opportunities').select('*, companies(*), molecules(*)').gte('score', 50).neq('status', 'dismissed').order('score', { ascending: false }).abortSignal(signal)), diagnostics, timeoutMs),
-    runCoreQuery('all_opportunities', paged(signal => supabase!.from('opportunities').select('id,status,score,priority,company_id,molecule_id,molecules(canonical_name)').abortSignal(signal)), diagnostics, timeoutMs),
-    // Totals only: downloading every signal and molecule row (~10k and ~4k)
-    // to count them exceeded the query deadline.
-    runCoreQuery('signals_count', signal => supabase!.from('signals').select('id', { count: 'exact', head: true }).abortSignal(signal) as any, diagnostics, timeoutMs),
-    runCoreQuery('contacts', paged(signal => supabase!.from('contacts').select('id,company_id,display_name,title,department,profile_url,primary_email,email_status,primary_phone,phone_status,role_fit_score,contact_confidence,technical_relevance,quality_diagnostics,last_verified_at,merged_into_contact_id').is('merged_into_contact_id', null).is('hidden_reason', null).abortSignal(signal)), diagnostics, timeoutMs),
-    runCoreQuery('companies', paged(signal => supabase!.from('companies').select('id,legal_name,normalized_name,domain,country,region,company_type').abortSignal(signal)), diagnostics, timeoutMs),
-    runCoreQuery('molecules_count', signal => supabase!.from('molecules').select('id', { count: 'exact', head: true }).abortSignal(signal) as any, diagnostics, timeoutMs),
-    runOptionalQuery('company_merges', paged(signal => supabase!.from('companies').select('id,merged_into_company_id').not('merged_into_company_id', 'is', null).abortSignal(signal)), diagnostics, timeoutMs),
-  ])
-  const survivorOf = resolveCompanyMerges(companyMerges.data ?? [])
-  const opportunityCompanies = new Set((allOpportunities.data ?? []).map((o: any) => survivorOf(o.company_id)).filter(Boolean))
-  const opportunityCompanyIds = Array.from(new Set([
-    ...(allOpportunities.data ?? []).map((o: any) => o.company_id),
-    ...(companyMerges.data ?? []).filter((row: any) => opportunityCompanies.has(survivorOf(row.id))).map((row: any) => row.id),
-  ].filter(Boolean)))
-  // The dashboard shows evidence only for opportunity pairs, so read just the
-  // signals of those companies (with their merged twins) and molecules.
-  const opportunityMoleculeIds = Array.from(new Set((allOpportunities.data ?? []).map((o: any) => o.molecule_id).filter(Boolean)))
-  const signals = opportunityCompanyIds.length && opportunityMoleculeIds.length
-    ? await runCoreQuery('signals', signalsForOpportunities(opportunityCompanyIds, opportunityMoleculeIds), diagnostics, timeoutMs)
-    : { data: [], error: null }
-
   // These reads enrich Contact 360, molecule intelligence and diagnostics. A
   // slow or unavailable secondary table must not make the executive dashboard
   // unusable; its named failure remains visible in loadDiagnostics.
-  const [contactTouches, opportunityContacts, contactEvidence, runs, runMetrics, sources, positions, education, works, problems, themes, jtbd, claims, notes, history, conflicts, researchRuns, targetedJobs, agentJobs, agentSubmissions, moleculeSections, researchClaims, researchEntities] = await Promise.all([
+  function loadSecondary() {
+    return Promise.all([
     // Optional: the outreach log arrives with its migration and must not block the dashboard before.
     runOptionalQuery('contact_touches', paged(signal => supabase!.from('contact_touches').select('id,contact_id,occurred_at,channel,direction,outcome,next_step,next_step_due').abortSignal(signal)), diagnostics, secondaryTimeoutMs),
     runOptionalQuery('opportunity_contacts', paged(signal => supabase!.from('opportunity_contacts').select('opportunity_id,contact_id,role_fit_score,rank,rationale').abortSignal(signal), ['opportunity_id', 'contact_id']), diagnostics, secondaryTimeoutMs),
@@ -161,6 +128,42 @@ export async function loadSupabaseData(options: { queryTimeoutMs?: number } = {}
     runOptionalQuery('research_claims', paged(signal => supabase!.from('research_claims').select('id,entity_id,claim_type,claim_text,source_url,source_class,attribution,provenance,confidence,created_at').abortSignal(signal)), diagnostics, secondaryTimeoutMs),
     runOptionalQuery('research_entities', paged(signal => supabase!.from('research_entities').select('id,entity_type,canonical_name,metadata_json').abortSignal(signal)), diagnostics, secondaryTimeoutMs),
   ])
+  }
+  // Every read starts at once (each is a 1–2 s round trip from India): the core reads, the
+  // signals (the database function needs no ids) and the Contact 360 / diagnostics reads below.
+  const earlySignals = loadWithTimeout('signals', signalsViaFunction(), { timeoutMs }).catch(() => null)
+  const secondaryReads = loadSecondary()
+  // These reads are required to render the live opportunity/contact model.
+  // Every request receives an AbortSignal and has a hard deadline.
+  // Soft merges are read alongside: after duplicate companies are merged, an
+  // opportunity can sit on the kept row while its signals sit on a merged twin,
+  // so the signals read below needs them. Optional so the dashboard keeps
+  // working before the soft-merge migration.
+  const [opportunities, allOpportunities, signalTotal, contacts, companies, moleculeTotal, companyMerges] = await Promise.all([
+    runCoreQuery('opportunities', paged(signal => supabase!.from('opportunities').select('*, companies(*), molecules(*)').gte('score', 50).neq('status', 'dismissed').order('score', { ascending: false }).abortSignal(signal)), diagnostics, timeoutMs),
+    runCoreQuery('all_opportunities', paged(signal => supabase!.from('opportunities').select('id,status,score,priority,company_id,molecule_id,molecules(canonical_name)').abortSignal(signal)), diagnostics, timeoutMs),
+    // Totals only: downloading every signal and molecule row (~10k and ~4k)
+    // to count them exceeded the query deadline.
+    runCoreQuery('signals_count', signal => supabase!.from('signals').select('id', { count: 'exact', head: true }).abortSignal(signal) as any, diagnostics, timeoutMs),
+    runCoreQuery('contacts', paged(signal => supabase!.from('contacts').select('id,company_id,display_name,title,department,profile_url,primary_email,email_status,primary_phone,phone_status,role_fit_score,contact_confidence,technical_relevance,quality_diagnostics,last_verified_at,merged_into_contact_id').is('merged_into_contact_id', null).is('hidden_reason', null).abortSignal(signal)), diagnostics, timeoutMs),
+    runCoreQuery('companies', paged(signal => supabase!.from('companies').select('id,legal_name,normalized_name,domain,country,region,company_type').abortSignal(signal)), diagnostics, timeoutMs),
+    runCoreQuery('molecules_count', signal => supabase!.from('molecules').select('id', { count: 'exact', head: true }).abortSignal(signal) as any, diagnostics, timeoutMs),
+    runOptionalQuery('company_merges', paged(signal => supabase!.from('companies').select('id,merged_into_company_id').not('merged_into_company_id', 'is', null).abortSignal(signal)), diagnostics, timeoutMs),
+  ])
+  const survivorOf = resolveCompanyMerges(companyMerges.data ?? [])
+  const opportunityCompanies = new Set((allOpportunities.data ?? []).map((o: any) => survivorOf(o.company_id)).filter(Boolean))
+  const opportunityCompanyIds = Array.from(new Set([
+    ...(allOpportunities.data ?? []).map((o: any) => o.company_id),
+    ...(companyMerges.data ?? []).filter((row: any) => opportunityCompanies.has(survivorOf(row.id))).map((row: any) => row.id),
+  ].filter(Boolean)))
+  // The dashboard shows evidence only for opportunity pairs, so read just the
+  // signals of those companies (with their merged twins) and molecules.
+  const opportunityMoleculeIds = Array.from(new Set((allOpportunities.data ?? []).map((o: any) => o.molecule_id).filter(Boolean)))
+  const fromFunction = await earlySignals
+  const signals = fromFunction && !fromFunction.error ? fromFunction
+    : await runCoreQuery('signals', signalsViaBatches(opportunityCompanyIds, opportunityMoleculeIds), diagnostics, timeoutMs)
+
+  const [contactTouches, opportunityContacts, contactEvidence, runs, runMetrics, sources, positions, education, works, problems, themes, jtbd, claims, notes, history, conflicts, researchRuns, targetedJobs, agentJobs, agentSubmissions, moleculeSections, researchClaims, researchEntities] = await secondaryReads
   const loadDiagnostics = { degraded: diagnostics.length > 0, codes: diagnostics }
   const companyById = new Map((companies.data ?? []).map((company: any) => [company.id, company]))
   const intelTables = {sources: sources.data ?? [], evidence: contactEvidence.data ?? [], positions: positions.data ?? [], education: education.data ?? [], works: works.data ?? [], problems: problems.data ?? [], themes: themes.data ?? [], jtbd: jtbd.data ?? [], claims: claims.data ?? [], notes: notes.data ?? [], history: history.data ?? [], conflicts: conflicts.data ?? [], researchRuns: researchRuns.data ?? []}
