@@ -30,8 +30,12 @@ export const sameOrg = (a?: string | null, b?: string | null) => {
   return x.some(w => y.includes(w))
 }
 /** Titles agree when one contains the other once abbreviations are spelled out (CEO ⊂ "Founder, CEO & President"). */
+// A job title names a role; "15yrs exp AR&D" (typed into LinkedIn's title box) doesn't, so it can't disagree.
+const ROLE_WORD = /\b(manager|scientist|director|head|lead|leader|officer|analyst|chemist|associate|engineer|president|vp|consultant|specialist|fellow|professor|researcher|executive|intern|supervisor|chief|founder|partner|coordinator|technician|administrator|advisor|adviser|principal|investigator|ceo|cfo|cto|coo|cso|cbo|evp|svp|owner|member|trainee|assistant|officer|board|chair)\b/i
+export const isJobTitle = (t?: string | null) => ROLE_WORD.test(String(t || ''))
 export const sameTitle = (a?: string | null, b?: string | null) => {
   if (!a || !b) return true
+  if (!isJobTitle(a) || !isJobTitle(b)) return true
   const x = norm(a), y = norm(b)
   return x === y || x.includes(y) || y.includes(x)
 }

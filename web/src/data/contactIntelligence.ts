@@ -3,7 +3,7 @@ export type ContactSource = { id?: string; url: string; title?: string; publishe
 export type ContactIntelligence = { sources: ContactSource[]; positions: any[]; education: any[]; works: any[]; problems: any[]; themes: any[]; jtbd: any[]; persona: any[]; claims: any[]; notes: any[]; history: any[]; conflicts: any[]; researchRuns: any[] }
 // Bump when extraction or derived profile persistence changes so re-pasting an
 // unchanged source still repairs rows written by an older parser.
-export const PROFILE_PARSER_VERSION = '8'
+export const PROFILE_PARSER_VERSION = '9'
 
 const roleJtbdTemplates: Record<string, string[]> = {
   analytical: [
@@ -33,8 +33,12 @@ const roleJtbdTemplates: Record<string, string[]> = {
   ],
 }
 
-export function inferProfileJtbd(profile: Pick<ProfileExtraction, 'currentTitle' | 'currentCompany' | 'skills' | 'about'>, contactId: string, sourceId: string, existingStatements: string[] = []) {
-  const text = [profile.currentTitle, profile.currentCompany, ...(profile.skills || []), profile.about].filter(Boolean).join(' ').toLowerCase()
+/** Words that place a person in a role family: title, company, headline, role titles, skills and About. */
+const roleText = (profile: Partial<ProfileExtraction>) => [profile.currentTitle, profile.currentCompany, profile.headline, ...(profile.positions || []).slice(0, 4).map(p => p.title), ...(profile.skills || []), profile.about].filter(Boolean).join(' ').toLowerCase()
+  .replace(/\bar\s*&\s*d\b|\bard\b/g, 'analytical research and development')
+
+export function inferProfileJtbd(profile: Pick<ProfileExtraction, 'currentTitle' | 'currentCompany' | 'skills' | 'about'> & Partial<ProfileExtraction>, contactId: string, sourceId: string, existingStatements: string[] = []) {
+  const text = roleText(profile)
   const family = text.match(/analytical|method development|hplc|chromatography|laboratory|quality control|quality assurance|gmp|validation|data integrity|cmc|process development|technical operations|regulatory|submission|procurement|sourcing|supplier/)?.[0]
   const key = /analytical|method development|hplc|chromatography|laboratory|quality control/.test(text) ? 'analytical' : /quality assurance|gmp|validation|data integrity/.test(text) ? 'quality' : /cmc|process development|technical operations/.test(text) ? 'cmc' : /regulatory|submission/.test(text) ? 'regulatory' : /procurement|sourcing|supplier/.test(text) ? 'procurement' : null
   if (!key) return []
@@ -52,8 +56,8 @@ export function inferProfileJtbd(profile: Pick<ProfileExtraction, 'currentTitle'
     source_ids: [sourceId],
   }))
 }
-export function inferProfileProblems(profile: Pick<ProfileExtraction, 'currentTitle' | 'currentCompany' | 'skills' | 'about'>, contactId: string, sourceId: string) {
-  const text = [profile.currentTitle, profile.currentCompany, ...(profile.skills || []), profile.about].filter(Boolean).join(' ').toLowerCase()
+export function inferProfileProblems(profile: Pick<ProfileExtraction, 'currentTitle' | 'currentCompany' | 'skills' | 'about'> & Partial<ProfileExtraction>, contactId: string, sourceId: string) {
+  const text = roleText(profile)
   const templates = /analytical|method development|hplc|chromatography|laboratory|quality control/.test(text)
     ? ['maintaining reliable analytical methods', 'controlling impurities and degradation products', 'managing laboratory data integrity']
     : /quality assurance|gmp|validation|data integrity/.test(text)
@@ -65,6 +69,41 @@ export function inferProfileProblems(profile: Pick<ProfileExtraction, 'currentTi
           : []
   return templates.map(problem => ({contact_id: contactId, problem, context: 'Role and supplied profile vocabulary support this functional hypothesis; current active need is not confirmed.', attribution: 'FUNCTIONAL', technical_relevance: 'analytical_quality', svak_relevance: 'INFERRED', confidence: 0.6, source_ids: [sourceId]}))
 }
+// Specific jobs and problems, read from what the person has actually worked on: their papers,
+// patents and headline. Each topic gives one job-to-be-done and one problem, citing the evidence.
+const EVIDENCE_TOPICS: { re: RegExp; jtbd: string; problem: string; question: string }[] = [
+  { re: /nitrosamine|n-nitroso|ndsri|nitroso/i, jtbd: 'Develop and validate sensitive LC-MS/MS methods for nitrosamine (NDSRI) impurities in drug products.', problem: 'detecting and controlling nitrosamine (NDSRI) impurities at trace levels', question: 'Where do you get nitrosamine reference standards when a new NDSRI comes up?' },
+  { re: /degradation product|degradant|forced degradation|stress stud/i, jtbd: 'Identify and characterise degradation products and their pathways in drug substances and products.', problem: 'identifying and qualifying unknown degradation products', question: 'When an unknown degradant appears, how do you get it isolated and confirmed?' },
+  { re: /structur(al|e) elucidation|2d-?nmr|\bnmr\b|hrms|high[- ]resolution mass/i, jtbd: 'Elucidate the structures of unknown impurities using HRMS and NMR.', problem: 'confirming the structure of unknown impurities', question: 'Do you make and confirm unknown impurities in-house, or bring in outside help?' },
+  { re: /peptide|protein|biologic|monoclonal|oligonucleotide/i, jtbd: 'Characterise peptide and protein products and their related impurities.', problem: 'characterising peptide- and protein-related impurities', question: 'How do you source standards for peptide-related impurities?' },
+  { re: /genotoxic|mutagenic|\bpgi\b|\bgti\b|ich m7/i, jtbd: 'Control potentially genotoxic impurities to their acceptable intake limits.', problem: 'controlling genotoxic impurities to TTC-level limits', question: 'How do you handle genotoxic impurity standards and their qualification?' },
+  { re: /stability[- ]indicating|stability stud|shelf[- ]life/i, jtbd: 'Run stability-indicating methods and link degradants to shelf-life decisions.', problem: 'keeping stability-indicating methods ahead of new degradants', question: 'How quickly can you get standards for degradants that show up on stability?' },
+  { re: /method validation|validated method|validation of .*method|ich q2/i, jtbd: 'Validate impurity methods to ICH Q2 for regulatory filings.', problem: 'getting qualified impurity standards in time for method validation', question: 'What holds up method validation more often: the standards or the data behind them?' },
+  { re: /elemental impurit|icp-?ms|heavy metal/i, jtbd: 'Control elemental impurities to ICH Q3D limits.', problem: 'controlling elemental impurities to ICH Q3D limits', question: 'How do you approach elemental impurity risk assessments?' },
+  { re: /residual solvent|headspace|gc-?ms/i, jtbd: 'Control residual solvents and volatile impurities by GC methods.', problem: 'controlling residual solvents and volatile impurities', question: 'Where do volatile impurity standards come from for your GC methods?' },
+  { re: /extractable|leachable/i, jtbd: 'Assess extractables and leachables risk for products and packaging.', problem: 'assessing extractables and leachables risk', question: 'How do you source standards for extractables and leachables work?' },
+  { re: /reference standard|impurity standard|working standard/i, jtbd: 'Source and qualify impurity reference standards for analytical work.', problem: 'sourcing qualified impurity reference standards', question: 'Where do you source impurity reference standards today?' },
+]
+
+export type EvidenceItem = { text: string; label: string; sourceIds?: string[] }
+
+/** JTBD and problems specific to this person, from the topics of their own work (papers, headline…). */
+export function inferEvidenceJtbd(items: EvidenceItem[], contactId: string, fallbackSourceId: string) {
+  const jtbd: any[] = [], problems: any[] = []
+  for (const topic of EVIDENCE_TOPICS) {
+    const hits = items.filter(item => topic.re.test(item.text))
+    if (!hits.length) continue
+    const cite = hits.slice(0, 2).map(h => h.label).join('; ')
+    const sourceIds = [...new Set(hits.flatMap(h => h.sourceIds?.length ? h.sourceIds : [fallbackSourceId]).filter(Boolean))]
+    jtbd.push({ contact_id: contactId, statement: topic.jtbd, category: 'evidence', basis: `PERSON_WORK: ${cite}`.slice(0, 500),
+      evidence: `From their own work: ${cite}`.slice(0, 1000), confidence: hits.length > 1 ? 0.85 : 0.78, provenance: 'INFERRED',
+      svak_mapping: 'Their own work involves impurities where qualified reference standards are needed.', discovery_question: topic.question, source_ids: sourceIds })
+    problems.push({ contact_id: contactId, problem: topic.problem, context: `Their own work: ${cite}`.slice(0, 1000), attribution: 'PERSON_DIRECT',
+      technical_relevance: 'impurity_analysis', svak_relevance: 'INFERRED', confidence: hits.length > 1 ? 0.8 : 0.72, source_ids: sourceIds })
+  }
+  return { jtbd: jtbd.slice(0, 5), problems: problems.slice(0, 5) }
+}
+
 type PersonaProfile = Pick<ProfileExtraction, 'currentTitle' | 'currentCompany' | 'skills' | 'about' | 'positions' | 'education' | 'works' | 'themes'>
 /**
  * Produce cautious professional-persona hypotheses from explicit profile

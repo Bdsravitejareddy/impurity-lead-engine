@@ -2,7 +2,7 @@
 // the source, its claims, career, education, work, themes, persona, problems and JTBD,
 // and the contact's title / profile link. Used by Contact 360 and the background
 // clipboard queue. Throws with a readable message when a write fails.
-import { inferProfileJtbd, inferProfilePersona, inferProfileProblems, PROFILE_PARSER_VERSION, researchQueries } from './contactIntelligence'
+import { inferEvidenceJtbd, inferProfileJtbd, inferProfilePersona, inferProfileProblems, PROFILE_PARSER_VERSION, researchQueries } from './contactIntelligence'
 import { normalizeProfileRows, profileSourceKey } from './profilePersistence'
 
 export const hashText = (value: string) => { let hash = 2166136261; for (let i = 0; i < value.length; i++) { hash ^= value.charCodeAt(i); hash = Math.imul(hash, 16777619) } return (hash >>> 0).toString(16) }
@@ -15,12 +15,14 @@ export async function saveSuppliedProfile(db: any, contact: any, payload: any, c
     const sourceUrlFinal=profileSourceKey(contact.id,payload.url,payload.raw)
     const ROW_TABLES=['contact_claims','contact_positions','contact_education','contact_works','contact_themes','contact_jtbd','contact_problems']
     // Requests that don't depend on each other run together (each one is a round trip to the database).
-    const [previous,staleSources,existingProblems,existingJtbd]=await Promise.all([
+    const [previous,staleSources,existingProblems,existingJtbd,savedWorks]=await Promise.all([
       db.from('contact_sources').select('id,status,content_hash,processing_status,extraction_json').eq('contact_id',contact.id).eq('url',sourceUrlFinal).maybeSingle().then((r:any)=>write('Check existing source',r)),
       // Earlier pasted profiles that a whole new profile replaces (ones already replaced are skipped).
       payload.partial?Promise.resolve({data:[]}):db.from('contact_sources').select('id,url').eq('contact_id',contact.id).eq('source_type','PROFESSIONAL_PROFILE').in('source_kind',['USER_SUPPLIED_PROFESSIONAL_SOURCE','MANUAL_SUPPLIED']).neq('url',sourceUrlFinal).neq('status','REJECTED').then((r:any)=>write('Find superseded supplied profiles',r)),
       payload.factsOnly?Promise.resolve({data:[]}):db.from('contact_problems').select('id,problem,source_ids').eq('contact_id',contact.id).then((r:any)=>write('Read existing profile problems',r)),
       payload.factsOnly?Promise.resolve({data:[]}):db.from('contact_jtbd').select('id,statement,source_ids,basis').eq('contact_id',contact.id).then((r:any)=>write('Read existing JTBD',r)),
+      // Their papers and patents (already saved from other sources): what they actually work on.
+      payload.factsOnly?Promise.resolve({data:[]}):db.from('contact_works').select('title,topic,technical_themes,work_type,work_date,source_ids').eq('contact_id',contact.id).then((r:any)=>r?.error?{data:[]}:r),
     ])
     // Marked PROCESSING until every row is written, so a save cut short (tab closed) is redone in full next time.
     const source=await write('Save supplied source',await db.from('contact_sources').upsert({
@@ -50,14 +52,24 @@ export async function saveSuppliedProfile(db: any, contact: any, payload: any, c
       if(rows.works.length) run('Save professional work',db.from('contact_works').insert(rows.works))
       if(rows.themes.length) run('Save professional themes',db.from('contact_themes').upsert(rows.themes,{onConflict:'contact_id,theme'}))
       if(!payload.factsOnly){
-        const problems=inferProfileProblems(profile,contact.id,sourceId)
+        // Specific to them: topics of their own papers, patents, headline and About (cited), then role-based ones.
+        const year=(d:any)=>String(d||'').slice(0,4)
+        const evidence=[
+          ...((savedWorks?.data||[]) as any[]).map(w=>({text:[w.title,w.topic,...(Array.isArray(w.technical_themes)?w.technical_themes:[])].filter(Boolean).join(' '),label:`${w.work_type?String(w.work_type).toLowerCase()+' ':''}"${String(w.title||'').slice(0,120)}"${year(w.work_date)?' ('+year(w.work_date)+')':''}`,sourceIds:w.source_ids||[]})),
+          ...(rows.works||[]).map((w:any)=>({text:[w.title,w.topic].filter(Boolean).join(' '),label:`"${String(w.title||'').slice(0,120)}"`,sourceIds:[sourceId]})),
+          ...(profile.headline?[{text:profile.headline,label:'their headline',sourceIds:[sourceId]}]:[]),
+          ...(profile.about?[{text:profile.about,label:'their About',sourceIds:[sourceId]}]:[]),
+          ...(profile.positions||[]).filter((p:any)=>p.description).map((p:any)=>({text:p.description,label:`their ${p.title} role`,sourceIds:[sourceId]})),
+        ]
+        const specific=inferEvidenceJtbd(evidence,contact.id,sourceId)
+        const problems=[...specific.problems,...inferProfileProblems(profile,contact.id,sourceId)]
         const existingByProblem=new Map((existingProblems.data||[]).filter((row:any)=>row.problem).map((row:any)=>[String(row.problem).toLowerCase(),row]))
         const newProblems:any[]=[]
         for(const row of problems){const existing=existingByProblem.get(row.problem.toLowerCase()) as any;if(!existing){newProblems.push(row);continue}const sourceIds=Array.isArray(existing.source_ids)?existing.source_ids.filter(Boolean):[];if(!sourceIds.includes(sourceId)) run('Update profile problem provenance',db.from('contact_problems').update({source_ids:[...new Set([...sourceIds,sourceId])],context:row.context,attribution:row.attribution,technical_relevance:row.technical_relevance,svak_relevance:row.svak_relevance,confidence:row.confidence}).eq('id',existing.id))}
         if(newProblems.length) run('Save profile problems',db.from('contact_problems').insert(newProblems))
         const existingByStatement=new Map((existingJtbd.data||[]).filter((row:any)=>row.statement).map((row:any)=>[String(row.statement).toLowerCase(),row]))
         const newJtbd:any[]=[]
-        for(const row of inferProfileJtbd(profile,contact.id,sourceId)){
+        for(const row of [...specific.jtbd,...inferProfileJtbd(profile,contact.id,sourceId)]){
           const existing=existingByStatement.get(String(row.statement).toLowerCase()) as any
           if(!existing){newJtbd.push(row);continue}
           const sourceIds=Array.isArray(existing.source_ids)?existing.source_ids.filter(Boolean):[]
