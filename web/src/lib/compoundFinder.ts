@@ -7,6 +7,8 @@ export type BuyerReason = { kind: 'fda_application' | 'ndc_labeler' | 'publicati
 export type PaperPerson = { name: string; affiliation: string; email: string | null; paper: string; date: string | null; url: string }
 export type BuyerCompany = { key: string; name: string; reasons: BuyerReason[]; people: PaperPerson[]; latest: string | null }
 
+import { resolveCompound, stripSalt, type Resolution } from './compoundResolve'
+
 type Fetch = (url: string) => Promise<any>
 
 const SUFFIXES = /\b(inc|incorporated|llc|ltd|limited|pvt|private|corp|corporation|co|company|plc|gmbh|ag|sa|spa|bv|usa|us|america|holdings|group|pharmaceuticals?|pharma|laboratories|labs?|healthcare|lifesciences|life sciences)\b/g
@@ -25,7 +27,8 @@ const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi
 /** The company named in an author affiliation, or null for academic and hospital authors. */
 export function companyFromAffiliation(affiliation: string): string | null {
   if (!affiliation || ACADEMIC.test(affiliation)) return null
-  const segments = affiliation.split(',').map(part => part.trim().replace(/^[.\s]+|[.\s]+$/g, ''))
+  // Footnote marks ("3Otsuka …", "a Dr. Reddy's …") are dropped from the start of each part.
+  const segments = affiliation.split(',').map(part => part.trim().replace(/^[.\s]+|[.\s]+$/g, '').replace(/^(?:\d+|[a-z])(?=[A-Z])/, '').replace(/^[*†‡§\d\s]+/, '').trim())
   for (let index = 0; index < segments.length; index++) {
     const segment = segments[index]
     if (!segment || segment.includes('@')) continue
@@ -46,7 +49,10 @@ const IMPURITY_TERMS = ['impurity', 'impurities', 'degradation products', 'degra
 const fdaDate = (value?: string) => value && /^\d{8}$/.test(value) ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}` : null
 const quoted = (value: string) => `"${value.replace(/"/g, '')}"`
 
-export async function findBuyers(compound: string, fetchJson: Fetch = url => fetch(url).then(r => r.ok ? r.json() : { results: [] })): Promise<BuyerCompany[]> {
+/** papers: 'title' only counts papers with the drug and an impurity word in the title (used for a parent
+ *  drug found through an impurity: norepinephrine also turns up in ADHD papers that say "impurity" in passing);
+ *  false skips the paper search. */
+export async function findBuyers(compound: string, fetchJson: Fetch = url => fetch(url).then(r => r.ok ? r.json() : { results: [] }), options: { papers?: boolean | 'title' } = {}): Promise<BuyerCompany[]> {
   const name = compound.trim()
   if (!name) return []
   const companies = new Map<string, BuyerCompany>()
@@ -65,8 +71,9 @@ export async function findBuyers(compound: string, fetchJson: Fetch = url => fet
   const [applications, labelers, papers] = await Promise.all([
     fetchJson(`https://api.fda.gov/drug/drugsfda.json?search=products.active_ingredients.name:${term}&limit=100`).catch(() => ({ results: [] })),
     fetchJson(`https://api.fda.gov/drug/ndc.json?search=generic_name:${term}&limit=100`).catch(() => ({ results: [] })),
-    fetchJson(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(
-      `TITLE_ABS:${quoted(name)} AND (${IMPURITY_TERMS.map(t => `TITLE_ABS:${quoted(t)}`).join(' OR ')})`)}&format=json&resultType=core&pageSize=50`).catch(() => ({})),
+    options.papers === false ? Promise.resolve({}) : fetchJson(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(options.papers === 'title'
+      ? `TITLE:${quoted(name)} AND (${IMPURITY_TERMS.map(t => `TITLE:${quoted(t)}`).join(' OR ')})`
+      : `TITLE_ABS:${quoted(name)} AND (${IMPURITY_TERMS.map(t => `TITLE_ABS:${quoted(t)}`).join(' OR ')})`)}&format=json&resultType=core&pageSize=50`).catch(() => ({})),
   ])
 
   for (const row of applications.results || []) {
@@ -102,4 +109,45 @@ export async function findBuyers(compound: string, fetchJson: Fetch = url => fet
   // Impurity papers first (direct evidence and named people), then the newest activity.
   const weight = (company: BuyerCompany) => (company.people.length ? 2 : 0) + (company.reasons.some(r => r.kind === 'fda_application') ? 1 : 0)
   return Array.from(companies.values()).sort((a, b) => weight(b) - weight(a) || String(b.latest || '').localeCompare(String(a.latest || '')))
+}
+
+/** The same companies found by several searches, combined (reasons and people merged). */
+export function mergeBuyers(lists: BuyerCompany[][]): BuyerCompany[] {
+  const map = new Map<string, BuyerCompany>()
+  for (const company of lists.flat()) {
+    const had = map.get(company.key)
+    if (!had) { map.set(company.key, { ...company, reasons: [...company.reasons], people: [...company.people] }); continue }
+    for (const r of company.reasons) if (!had.reasons.some(x => x.label === r.label)) had.reasons.push(r)
+    for (const p of company.people) if (!had.people.some(x => x.name === p.name)) had.people.push(p)
+    if (company.latest && (!had.latest || company.latest > had.latest)) had.latest = company.latest
+  }
+  const weight = (c: BuyerCompany) => (c.people.length ? 2 : 0) + (c.reasons.some(r => r.kind === 'fda_application') ? 1 : 0)
+  return [...map.values()].sort((a, b) => weight(b) - weight(a) || String(b.latest || '').localeCompare(String(a.latest || '')))
+}
+
+export type BuyerSearch = { companies: BuyerCompany[]; resolution: Resolution | null; searched: string[] }
+
+// "N-nitroso sitagliptin", "desfluoro-sitagliptin": the drug is the rest of the name.
+const MARKED = /^(n-?nitroso|nitroso|des(?:fluoro|chloro|methyl|ethyl|oxo)|didesmethyl|hydroxy|dehydro|oxo|keto)[\s-]+/i
+
+/** Buyers for any compound: as typed (salt removed) when it is a drug; otherwise, through PubChem,
+ *  the drug(s) it is a pharmacopoeia impurity of ("Dibenzylamine" -> Norepinephrine EP Impurity F),
+ *  plus impurity papers under its common name. */
+export async function findBuyersFor(input: string, fetchJson?: Fetch, resolve: (name: string, f?: Fetch) => Promise<Resolution> = resolveCompound): Promise<BuyerSearch> {
+  const name = input.trim()
+  if (!name) return { companies: [], resolution: null, searched: [] }
+  const base = stripSalt(name)
+  const search = (n: string, papers: boolean | 'title' = true) => (fetchJson ? findBuyers(n, fetchJson, { papers }) : findBuyers(n, undefined, { papers })).catch(() => [] as BuyerCompany[])
+  const direct = await search(base)
+  if (direct.some(c => c.reasons.some(r => r.kind !== 'publication'))) return { companies: direct, resolution: null, searched: [base] }
+  const resolution = await resolve(name, fetchJson).catch(() => ({ input: name, common: null, parents: [] } as Resolution))
+  const marked = MARKED.test(base) ? base.replace(MARKED, '').trim() : ''
+  const drugs = resolution.parents.length ? resolution.parents.map(p => p.drug) : marked ? [marked] : []
+  const common = resolution.common && resolution.common.toLowerCase() !== base.toLowerCase() ? resolution.common : ''
+  const searched = [...new Set([...drugs, common].filter(Boolean))]
+  if (!searched.length) return { companies: direct, resolution, searched: [base] }
+  // The parent drugs: who makes or sells them, and papers on their impurities (by title). The common name: papers about it.
+  const found = await Promise.all(searched.map(n => search(n, drugs.includes(n) ? 'title' : true)))
+  if (marked && !resolution.parents.length) resolution.parents = [{ drug: marked, as: 'named in it' }]
+  return { companies: mergeBuyers([direct, ...found]), resolution, searched: [base, ...searched] }
 }
