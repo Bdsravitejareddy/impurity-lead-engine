@@ -1,6 +1,6 @@
 # Data quality
 
-Updated 2026-12-31 11:35 UTC by the daily guard (`scripts/data_quality.py`).
+Updated 2027-01-01 11:51 UTC by the daily guard (`scripts/data_quality.py`).
 
 The guard checks company websites, names, countries, duplicate companies and contacts every day. Safe fixes it applies itself (auto-fixed, each one recorded with the value it replaced); the rest are open for Instinct to research and for the team to approve on the Research page. A dismissed issue is never raised again.
 
