@@ -1,13 +1,13 @@
 # Data quality
 
-Updated 2027-01-01 11:51 UTC by the daily guard (`scripts/data_quality.py`).
+Updated 2027-01-02 10:49 UTC by the daily guard (`scripts/data_quality.py`).
 
 The guard checks company websites, names, countries, duplicate companies and contacts every day. Safe fixes it applies itself (auto-fixed, each one recorded with the value it replaced); the rest are open for Instinct to research and for the team to approve on the Research page. A dismissed issue is never raised again.
 
 ## This run
 
 - Companies with qualified opportunities checked: 114
-- Websites re-fetched: 0 (0 could not be fetched and were left alone)
+- Websites re-fetched: 1 (0 could not be fetched and were left alone)
 - Websites proposed by Instinct and confirmed by the homepage check: 0
 - New issues raised: 0
 - Auto-fixed: 0
